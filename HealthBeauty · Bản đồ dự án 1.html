@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HealthBeauty · Bản đồ dự án</title>
+<meta name="claude:search" content="Bản đồ dự án HealthBeauty, data warehouse về y tế, sức khỏe, làm đẹp. Sơ đồ tương tác 16 module chia ba track Data Engineer, AI Engineer, Chung; bấm module để xem cây docs, skill, chặng roadmap và đổi trạng thái. Có mục giải thích từng file và thư mục của repo. Giống bảng điều khiển kiến trúc hoặc roadmap dự án.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f6f5f1;--sf:#fff;--fg:#1c2226;--mu:#59656d;--ln:#d9dcd8;--cb:#eef0ec;
+--de:#0b6b63;--des:#dcefec;--ai:#5b3fb5;--ais:#e8e3f7;--sh:#8a5a00;--shs:#f5e8cc;
+--fd:"Fraunces",Georgia,serif;--fb:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--fm:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#13181b;--sf:#1b2125;--fg:#e7ecee;--mu:#9aa6ad;--ln:#2d373d;--cb:#161c1f;--de:#4fd1c1;--des:#16322f;--ai:#b4a0f5;--ais:#2a2347;--sh:#e8b44f;--shs:#3a2f14;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#13181b;--sf:#1b2125;--fg:#e7ecee;--mu:#9aa6ad;--ln:#2d373d;--cb:#161c1f;--de:#4fd1c1;--des:#16322f;--ai:#b4a0f5;--ais:#2a2347;--sh:#e8b44f;--shs:#3a2f14;color-scheme:dark}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 64px);height:100%}
+*{box-sizing:border-box}
+body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px/1.6 var(--fb);padding:0 max(16px,env(safe-area-inset-right,0px)) 72px max(16px,env(safe-area-inset-left,0px))}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+main{max-width:1040px;margin:0 auto}
+h1{font:600 clamp(1.7rem,4.5vw,2.5rem)/1.15 var(--fd);margin:26px 0 6px;text-wrap:balance}
+h2{font:600 1.3rem/1.25 var(--fd);margin:44px 0 6px}
+h3{font:600 1rem/1.3 var(--fb);margin:0 0 4px}
+p{margin:6px 0;max-width:70ch}.mu{color:var(--mu)}.sm{font-size:.88rem}
+code,.mo{font-family:var(--fm);font-size:.84em}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:18px 0}
+.stat{background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:10px 12px}
+.stat b{display:block;font:600 1.6rem/1.1 var(--fd)}.stat span{font-size:.8rem;color:var(--mu)}
+.prog{height:8px;background:var(--cb);border:1px solid var(--ln);border-radius:99px;overflow:hidden;margin-top:6px}
+.prog i{display:block;height:100%;background:var(--de);width:0}
+#bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--ln);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chip{font:500 .8rem var(--fm);background:var(--sf);color:var(--fg);border:1px solid var(--ln);padding:6px 11px;border-radius:99px;cursor:pointer}
+.chip[aria-pressed="true"]{border-color:var(--fg);box-shadow:inset 0 -3px 0 var(--fg)}
+.chip.de[aria-pressed="true"]{border-color:var(--de);box-shadow:inset 0 -3px 0 var(--de)}
+.chip.ai[aria-pressed="true"]{border-color:var(--ai);box-shadow:inset 0 -3px 0 var(--ai)}
+.chip.sh[aria-pressed="true"]{border-color:var(--sh);box-shadow:inset 0 -3px 0 var(--sh)}
+#q{flex:1;min-width:150px;font:inherit;background:var(--sf);color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:7px 10px}
+:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+.lane{margin:16px 0;border:1px solid var(--ln);border-radius:10px;background:var(--sf);padding:12px 14px}
+.lane>h3{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.lane.de{--c:var(--de);--cs:var(--des)}.lane.ai{--c:var(--ai);--cs:var(--ais)}.lane.sh{--c:var(--sh);--cs:var(--shs)}
+.lane>h3 em{font:500 .78rem var(--fm);font-style:normal;color:var(--c);background:var(--cs);padding:2px 8px;border-radius:99px}
+.flow{display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:10px}
+.node{position:relative;text-align:left;font:inherit;background:var(--cs);color:var(--fg);border:1px solid transparent;border-left:4px solid var(--c);border-radius:8px;padding:8px 12px;min-width:132px;cursor:pointer;transition:opacity .15s}
+.node:not(:last-child)::after{content:"›";position:absolute;right:-19px;top:50%;transform:translateY(-52%);color:var(--c);font:600 1.3rem var(--fm)}
+.node[aria-pressed="true"]{border-color:var(--c);box-shadow:0 0 0 2px var(--c)}
+.node b{font:600 .78rem var(--fm);color:var(--c);display:block}
+.node span{font-size:.86rem;display:block}
+.node i{position:absolute;top:8px;right:8px;width:9px;height:9px;border-radius:50%;border:2px solid var(--c)}
+.node i.active{background:var(--c)}.node i.frozen{background:repeating-linear-gradient(45deg,var(--c) 0 2px,transparent 2px 4px)}
+.bridge{text-align:center;font:.78rem var(--fm);color:var(--mu);border-top:1px dashed var(--ln);border-bottom:1px dashed var(--ln);padding:3px;margin:-4px 0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:10px}.two>*{min-width:0}
+#det{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:14px 16px}
+#det .tag{font:500 .72rem var(--fm);padding:3px 9px;border-radius:99px}
+.tag.de{background:var(--des);color:var(--de)}.tag.ai{background:var(--ais);color:var(--ai)}.tag.sh{background:var(--shs);color:var(--sh)}
+.act{font:500 .85rem var(--fb);background:var(--fg);color:var(--bg);border:0;border-radius:6px;padding:7px 12px;cursor:pointer;margin-top:10px}
+pre{margin:0;padding:14px 16px;overflow-x:auto;background:var(--sf);border:1px solid var(--ln);border-radius:8px;font:400 12.5px/1.6 var(--fm)}
+pre .d{color:var(--de)}pre .a{color:var(--ai)}pre .s{color:var(--sh)}pre .c{color:var(--mu)}
+.sk{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 14px}
+.sk button{font:.8rem var(--fm);background:var(--sf);color:var(--fg);border:1px solid var(--ln);border-radius:6px;padding:4px 9px;cursor:pointer}
+.sk button small{color:var(--mu)}
+.g{font:600 .74rem var(--fm);text-transform:uppercase;letter-spacing:.06em}
+.note{background:var(--sf);border:1px solid var(--ln);border-left:4px solid var(--sh);padding:10px 14px;border-radius:6px;margin:16px 0}
+.fx{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:14px;align-items:start}@media (max-width:700px){.fx{grid-template-columns:1fr}}#fl{max-height:540px;overflow:auto;background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:8px}#fl .g{margin:10px 6px 4px;color:var(--mu)}#fl button{display:block;width:100%;text-align:left;font:.82rem var(--fm);background:none;color:var(--fg);border:0;border-radius:6px;padding:5px 8px;cursor:pointer}#fl button[aria-pressed='true']{background:var(--cb);box-shadow:inset 3px 0 var(--fg)}#fp{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:14px 18px;position:sticky;top:calc(env(safe-area-inset-top,0px) + 64px)}#fp h3{font-size:1.1rem}#fp dl{margin:0}#fp dt{font:600 .74rem var(--fm);text-transform:uppercase;letter-spacing:.06em;color:var(--mu);margin-top:12px}#fp dd{margin:3px 0 0}</style></head>
+<body><main>
+<h1>HealthBeauty · Bản đồ dự án</h1>
+<p class="mu">Một khung nhìn cho toàn bộ dự án: dữ liệu chảy qua 16 module, mỗi module có cây docs và skill riêng. Bấm vào module để xem chi tiết và đặt trạng thái; mọi thứ lưu ngay trong trình duyệt.</p>
+<div class="stats">
+<div class="stat"><b id="s1">16</b><span>module (M00–M15)</span></div>
+<div class="stat"><b id="s2">22</b><span>skill, 4 nhóm</span></div>
+<div class="stat"><b>8</b><span>file docs mỗi module</span></div>
+<div class="stat"><b id="s3">0</b><span>module đang active</span><div class="prog"><i id="pb"></i></div></div>
+</div>
+<div id="bar">
+<button class="chip" data-f="all" aria-pressed="true">Tất cả</button>
+<button class="chip de" data-f="de" aria-pressed="false">Data Engineer</button>
+<button class="chip ai" data-f="ai" aria-pressed="false">AI Engineer</button>
+<button class="chip sh" data-f="sh" aria-pressed="false">Chung</button>
+<input id="q" type="search" placeholder="Tìm module, skill, chặng roadmap…" aria-label="Tìm kiếm">
+</div>
+
+<h2>1. Dòng chảy dữ liệu</h2>
+<div id="lanes"></div>
+
+<h2>2. Chi tiết module</h2>
+<div class="two">
+<div id="det" aria-live="polite"></div>
+<div><h3>Thư mục docs của module</h3><pre id="tree"></pre></div>
+</div>
+
+<h2>3. Skills theo nhóm</h2>
+<p class="mu sm">Bấm một skill để nhảy tới module sở hữu nó.</p>
+<div id="skills"></div>
+
+<h2>4. Cây repo</h2>
+<pre><b>healthbeauty/</b>
+├── <span class="d">src/healthbeauty/</span>   <span class="c">domain · application · infrastructure · interface · platform</span>
+├── <span class="d">dbt/</span> · <span class="a">evals/</span> · ops/ · tests/
+├── <b>docs/</b>                  <span class="c">"cái gì và vì sao"</span>
+│   ├── 00-overview/  01-architecture/  02-ops/
+│   └── modules/M00-foundation … M15-platform-ops
+└── <b>skills/</b>                <span class="c">"làm thế nào"</span>
+    ├── <span class="d">data-engineering/</span>  <span class="a">ai-engineering/</span>  <span class="s">shared/</span>  meta/
+    └── mỗi skill: SKILL.md + references/ scripts/ templates/ evals/</pre>
+<h2>5. Giải thích từng file</h2><p class='mu sm'>Bấm một file hoặc thư mục bên trái để đọc giải thích. Đường dẫn của nhóm file module đổi theo module bạn đang chọn ở mục 2.</p><div class='fx'><div id='fl' role='group' aria-label='Danh sách file'></div><div id='fp' aria-live='polite'></div></div>
+<div class="note sm"><b>Luật chung:</b> luật nghiệp vụ chỉ nằm ở <code>spec.md</code>, skill chỉ liên kết tới đó. Project chỉ tổng hợp tri thức có trích dẫn, không chẩn đoán hay kê đơn.</div>
+</main>
+<script>
+var M=[
+["M00","foundation","sh","Python, SQL, Git, CLI","Yêu cầu repo → khung repo, lint, Makefile",["setup.md","conventions.md"],["project-foundation"],"active"],
+["M01","source-governance","de","Nguồn dữ liệu, governance","URL nguồn → tier, ghi chú ToS, quyết định nhận hay loại",["tiers.md","tos-checklist.md","source-catalog.md"],["source-vetting"],"active"],
+["M02","ingestion","de","Ingestion, API và scrape","Danh mục nguồn → connector chạy được, bản raw kèm hash",["connectors/pubmed.md","connectors/openfda.md","connectors/medlineplus.md","connectors/who.md"],["web-ingestion"],"active"],
+["M03","raw-lakehouse","de","Data lake, lakehouse","Bản tải về → file bất biến, partition theo ngày, manifest",["partitioning.md","retention.md"],["raw-lakehouse"],"active"],
+["M04","warehouse-modeling","de","Data modeling, warehouse","Yêu cầu nghiệp vụ → ERD, dim/fact, DDL",["erd.md","dim-fact-catalog.md"],["dwh-modeling"],"draft"],
+["M05","transform","de","ELT, dbt","Bảng raw → staging, intermediate, marts",["model-lineage.md","naming.md"],["dbt-transform"],"draft"],
+["M06","data-quality","de","Data quality, governance","Model dbt → test schema, freshness, lineage",["tests-catalog.md","sla.md"],["data-quality"],"draft"],
+["M07","orchestration","de","Orchestration, batch và stream","Chuỗi bước → DAG, retry, lịch làm mới, backfill",["dag-catalog.md","backfill.md"],["orchestration"],"draft"],
+["M08","llm-gateway","ai","LLM API, prompt, structured output","Nhiệm vụ → prompt có version, đầu ra JSON hợp lệ",["prompt-registry.md","cost-budget.md"],["prompt-engineering","structured-output"],"draft"],
+["M09","knowledge-retrieval","ai","Embedding, vector DB, RAG","Corpus sạch → chunk, embedding, trả lời kèm trích dẫn",["chunking.md","retrieval-eval.md"],["embeddings-retrieval","rag-citation"],"draft"],
+["M10","agents-tools","ai","Agent, tool calling, MCP","Mục tiêu tìm kiếm → planner, tool registry, danh sách claim",["tool-registry.md","agent-flows.md"],["agent-tooling","claim-extraction"],"draft"],
+["M11","verification-evals","ai","Evals, guardrails","Claim + bằng chứng → verdict, golden set, eval gate",["golden-set-guide.md","verdict-rules.md"],["claim-verification","llm-evals"],"draft"],
+["M12","analytics-reasoning","sh","Analytics, BI","Danh sách bằng chứng → mức bằng chứng và lý do",["evidence-levels.md","marts.md"],["evidence-grading"],"draft"],
+["M13","serving","sh","Serving, API","Câu hỏi tiếng Việt → SQL chỉ đọc, API, dashboard",["api-spec.md","dashboard.md"],["text-to-sql"],"draft"],
+["M14","safety-compliance","sh","Security, safety","Bản nháp trả lời → bản có cảnh báo, chặn nội dung rủi ro",["disclaimers.md","copyright.md"],["medical-safety-review"],"draft"],
+["M15","platform-ops","sh","Cloud, IaC, CI/CD, monitoring","Dịch vụ → CI/CD, tracing, báo cáo chi phí token",["ci-cd.md","observability.md"],["platform-ops"],"draft"]
+];
+var TN={de:"Data Engineer",ai:"AI Engineer",sh:"Chung"};
+var LANES=[["de","Data Engineer","dữ liệu vào kho",[1,2,3,4,5,6,7]],["ai","AI Engineer","tri thức và kiểm chứng",[8,9,10,11]],["sh","Chung","nền tảng, phân tích, an toàn, vận hành",[0,12,13,14,15]]];
+var $=function(s){return document.querySelector(s)};
+var K="hb-v5-status",S={};try{S=JSON.parse(localStorage.getItem(K)||"{}")}catch(e){}
+function st(i){return S[M[i][0]]||M[i][7]}
+var cur=4,f="all",q="";
+var L=$("#lanes");
+LANES.forEach(function(l,k){
+  var d=document.createElement("div");d.className="lane "+l[0];
+  d.innerHTML='<h3>'+l[1]+' <em>'+l[2]+'</em></h3><div class="flow">'+l[3].map(function(i){
+    return '<button class="node" type="button" data-i="'+i+'" data-tr="'+M[i][2]+'" aria-pressed="false"><i></i><b>'+M[i][0]+'</b><span>'+M[i][1]+'</span></button>';
+  }).join("")+'</div>';
+  L.appendChild(d);
+  if(k===0)L.insertAdjacentHTML("beforeend",'<div class="bridge">⇣ hợp đồng dữ liệu DE ↔ AI · docs/01-architecture/data-contracts ⇣</div>');
+  if(k===1)L.insertAdjacentHTML("beforeend",'<div class="bridge">⇣ kết quả đã kiểm chứng đi tới phân tích, phục vụ và vận hành ⇣</div>');
+});
+var nodes=[].slice.call(document.querySelectorAll(".node"));
+function files(m){var c=m[2]==="ai";return ["README.md","spec.md",c?"prompt-contract.md":"data-contract.md","decisions.md","runbook.md",c?"eval-plan.md":"test-plan.md","skills.md"]}
+function paint(){
+  nodes.forEach(function(n){
+    var i=+n.dataset.i,m=M[i],t=(m.join(" ")).toLowerCase();
+    var ok=(f==="all"||m[2]===f)&&(!q||t.indexOf(q)>-1);
+    n.style.opacity=ok?1:.2;n.setAttribute("aria-pressed",i===cur?"true":"false");
+    n.firstChild.className=st(i);
+  });
+  var a=0;M.forEach(function(m,i){if(st(i)==="active")a++});
+  $("#s3").textContent=a;$("#pb").style.width=(a/M.length*100)+"%";
+}
+function show(i,scroll){
+  cur=i;var m=M[i];
+  $("#det").innerHTML='<span class="tag '+m[2]+'">'+TN[m[2]]+'</span><h3 style="margin-top:8px;font-size:1.15rem">'+m[0]+' · '+m[1]+'</h3>'
+   +'<p class="mu sm">Chặng roadmap: '+m[3]+'</p><p><b>Vào → ra:</b> '+m[4]+'</p>'
+   +'<p class="g">Skills</p><div class="sk">'+m[6].map(function(s){return '<code>skills/'+s+'/SKILL.md</code>'}).join(" ")+'</div>'
+   +'<p class="sm">Trạng thái: <b>'+st(i)+'</b></p><button class="act" id="cyc" type="button">Đổi trạng thái (draft → active → frozen)</button>';
+  $("#cyc").onclick=function(){
+    var o=["draft","active","frozen"],n=o[(o.indexOf(st(cur))+1)%3];S[M[cur][0]]=n;
+    try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}
+    show(cur);
+  };
+  var L2=["docs/modules/"+m[0]+"-"+m[1]+"/"];
+  files(m).forEach(function(x){L2.push("├── "+x)});
+  L2.push("└── notes/");
+  m[5].forEach(function(x,k){L2.push("    "+(k===m[5].length-1?"└── ":"├── ")+x)});
+  $("#tree").textContent=L2.join("\n");
+  paint();
+  fx();if(scroll)$("#det").scrollIntoView({block:"nearest",behavior:"smooth"});
+}
+nodes.forEach(function(n){n.addEventListener("click",function(){show(+n.dataset.i,true)})});
+[].forEach.call(document.querySelectorAll("#bar .chip"),function(b){
+  b.addEventListener("click",function(){
+    f=b.dataset.f;[].forEach.call(document.querySelectorAll("#bar .chip"),function(x){x.setAttribute("aria-pressed",x===b?"true":"false")});paint();
+  });
+});
+$("#q").addEventListener("input",function(e){q=e.target.value.trim().toLowerCase();paint()});
+var G=[["data-engineering","d",[1,2,3,4,5,6,7]],["ai-engineering","a",[8,9,10,11]],["shared","s",[0,12,14,15]]];
+var SKH="";
+G.forEach(function(g){
+  var b=[];g[2].forEach(function(i){M[i][6].forEach(function(s){b.push('<button type="button" data-i="'+i+'">'+s+' <small>'+M[i][0]+'</small></button>')})});
+  SKH+='<div class="g"><span class="'+(g[1]==="d"?"d":g[1]==="a"?"a":"s")+'" style="color:var(--'+(g[1]==="d"?"de":g[1]==="a"?"ai":"sh")+')">'+g[0]+'/</span></div><div class="sk">'+b.join("")+'</div>';
+});
+SKH+='<div class="g">meta/</div><div class="sk"><button type="button" data-i="0">module-doc-writer <small>sinh 8 file docs</small></button><button type="button" data-i="0">adr-writer <small>ADR đánh số</small></button></div>';
+$("#skills").innerHTML=SKH;
+M[13][6].forEach(function(){});
+[].forEach.call(document.querySelectorAll("#skills button"),function(b){
+  b.addEventListener("click",function(){show(+b.dataset.i,true)});
+});
+var FD=[['Gốc repo','src/healthbeauty/','src/healthbeauty/','Mã nguồn chính của hệ thống.','Năm lớp: domain (luật nghiệp vụ thuần), application (use case), infrastructure (DB, API ngoài), interface (API, CLI), platform (cấu hình, logging). Lớp trên chỉ được gọi lớp dưới.','Lập trình viên'],['Gốc repo','dbt/','dbt/','Các model biến đổi dữ liệu trong warehouse.','Luồng raw → staging → intermediate → marts, kèm test schema và freshness.','Data Engineer'],['Gốc repo','evals/','evals/','Golden set và điểm số cho toàn project.','Bộ ca thử chuẩn để so sánh phiên bản prompt hoặc model và chặn merge khi điểm tụt.','AI Engineer, CI'],['Gốc repo','ops/ · tests/','ops/ và tests/','Hạ tầng vận hành và test của code.','ops: cấu hình triển khai, IaC. tests: unit test và integration test.','DevOps, lập trình viên'],['Gốc repo','docs/','docs/','Tri thức cho người đọc: cái gì và vì sao.','Ổn định, có ADR. Chia ba tầng 00-overview, 01-architecture, 02-ops và thư mục modules/.','Mọi người'],['Gốc repo','skills/','skills/','Quy trình cho agent hoặc người làm theo: làm thế nào.','Bốn nhóm data-engineering, ai-engineering, shared, meta. Mỗi skill là một thư mục tự đủ.','Agent và người'],['docs/00-overview','docs/00-overview/vision.md','vision.md','Mục tiêu dự án.','Dự án phục vụ ai, giải quyết gì, và những gì ngoài phạm vi (ví dụ không chẩn đoán, không kê đơn).','Mọi người, đọc đầu tiên'],['docs/00-overview','docs/00-overview/glossary.md','glossary.md','Từ điển thuật ngữ.','Định nghĩa claim, evidence, verdict, tier, grade. Mọi file khác dùng đúng nghĩa ở đây.','Mọi người'],['docs/00-overview','docs/00-overview/source-policy.md','source-policy.md','Chính sách nguồn dữ liệu.','Nguyên tắc nguồn uy tín, bản quyền, điều khoản sử dụng của PubMed, openFDA, MedlinePlus, WHO.','Data Engineer, người duyệt'],['docs/00-overview','docs/00-overview/roadmap-mapping.md','roadmap-mapping.md','Bảng đối chiếu roadmap.','Mỗi chặng của roadmap.sh ứng với module nào trong M00–M15.','Người lập kế hoạch'],['docs/01-architecture','docs/01-architecture/layers.md','layers.md','Luật phân lớp của mã nguồn.','Các lớp L0–L4 và luật import (lớp trên gọi lớp dưới, không ngược lại), kiểm bằng import-linter.','Lập trình viên'],['docs/01-architecture','docs/01-architecture/adr/','adr/','Nhật ký quyết định kiến trúc.','Mỗi quyết định lớn một file đánh số (0001-warehouse.md, 0002-vector-store.md…): chọn gì, bỏ gì, vì sao.','Người duyệt'],['docs/01-architecture','docs/01-architecture/data-contracts/','data-contracts/','Hợp đồng dữ liệu giữa track DE và AI.','Mỗi hợp đồng một file: bảng nào, cột nào, khóa, độ tươi tối đa.','Cả hai track'],['docs/01-architecture','docs/01-architecture/diagrams/','diagrams/','Sơ đồ kiến trúc.','Sơ đồ mermaid cho luồng dữ liệu, lineage và luồng agent.','Mọi người'],['docs/02-ops','docs/02-ops/dataops.md','dataops.md','Cách vận hành pipeline dữ liệu.','Lịch chạy, giám sát, xử lý dữ liệu trễ hoặc lỗi.','Người vận hành'],['docs/02-ops','docs/02-ops/llmops.md','llmops.md','Cách vận hành phần LLM.','Quản lý phiên bản prompt, chi phí token, đổi model.','Người vận hành, AI Engineer'],['docs/02-ops','docs/02-ops/eval-gate.md','eval-gate.md','Cổng chất lượng trước khi merge.','Chỉ số nào, ngưỡng bao nhiêu thì được merge.','CI và người duyệt'],['docs/02-ops','docs/02-ops/runbooks-index.md','runbooks-index.md','Mục lục runbook.','Trỏ tới runbook.md của từng module, để khi có sự cố biết mở đâu.','Người trực sự cố'],['Module: 8 file chuẩn','MOD/README.md','README.md','Trang đầu của module.','Mục tiêu, phạm vi, ngoài phạm vi, trạng thái (draft, active, frozen), người phụ trách.','Mọi người, mở đầu'],['Module: 8 file chuẩn','MOD/spec.md','spec.md','Đặc tả nghiệp vụ, nơi duy nhất giữ luật nghiệp vụ.','Yêu cầu, đầu vào và đầu ra, luật nghiệp vụ, ví dụ thật. Skill chỉ liên kết về đây, không chép lại.','Người xây module'],['Module: 8 file chuẩn','MOD/data-contract.md','data-contract.md / prompt-contract.md','Hợp đồng vào/ra với module liền kề.','Module DE: schema, khóa, freshness SLA. Module AI: prompt có version và JSON schema đầu ra.','Module liền kề'],['Module: 8 file chuẩn','MOD/decisions.md','decisions.md','ADR cục bộ của module.','Chọn gì, bỏ gì, vì sao. Quyết định lớn chuyển lên docs/01-architecture/adr/.','Người duyệt'],['Module: 8 file chuẩn','MOD/runbook.md','runbook.md','Sổ tay vận hành.','Cách chạy, backfill, xử lý sự cố, rollback.','Người vận hành'],['Module: 8 file chuẩn','MOD/test-plan.md','test-plan.md / eval-plan.md','Kế hoạch kiểm thử.','Module DE: test dữ liệu và code. Module AI: golden set, chỉ số, ngưỡng chặn merge.','CI và người duyệt'],['Module: 8 file chuẩn','MOD/skills.md','skills.md','Danh sách skill dùng cho module.','Skill nào, gọi khi nào, đầu vào/ra mong đợi. Chỉ liên kết, không chép nội dung skill.','Agent và người'],['Module: 8 file chuẩn','MOD/notes/','notes/','Ngăn chứa tài liệu riêng của module.','Ví dụ connectors/pubmed.md ở M02, erd.md ở M04. Gốc module luôn đúng bảy file, phần còn lại vào đây.','Tùy module'],['Một skill','skills/ai-engineering/claim-verification/SKILL.md','SKILL.md','File bắt buộc của mỗi skill.','Frontmatter (name, description nói rõ khi nào gọi, module, track) và thân: khi dùng, đầu vào, các bước, đầu ra, rào chắn, ví dụ, liên kết về spec.md.','Agent và người'],['Một skill','skills/ai-engineering/claim-verification/references/','references/','Chi tiết dài của skill.','Luật chấm, prompt cũ. Chỉ đọc khi cần, để thân SKILL.md ngắn.','Agent khi cần'],['Một skill','skills/ai-engineering/claim-verification/scripts/','scripts/','Mã chạy được của skill.','Ví dụ run_verify.py chạy kiểm chứng, score.py chấm điểm.','Agent và người'],['Một skill','skills/ai-engineering/claim-verification/templates/','templates/','Mẫu đầu ra.','Ví dụ verification-report.md để mọi báo cáo cùng một khuôn.','Agent'],['Một skill','skills/ai-engineering/claim-verification/evals/','evals/','Ca thử riêng của skill.','cases.jsonl (5 đến 10 ca) và rubric.md, chạy lại mỗi khi sửa prompt.','Người sửa skill'],['Một skill','skills/meta/module-doc-writer/','module-doc-writer','Skill sinh docs cho module mới.','Đưa mã và tên module, nhận về tám file chuẩn.','Người tạo module'],['Một skill','skills/meta/adr-writer/','adr-writer','Skill viết ADR.','Đưa một quyết định, nhận ADR đúng mẫu và có số.','Người ra quyết định']];var fi=0,fl=$('#fl'),lg='';FD.forEach(function(e,k){if(e[0]!==lg){lg=e[0];var h=document.createElement('div');h.className='g';h.textContent=e[0];if(lg.indexOf('Module')===0)h.id='mg';fl.appendChild(h)}var b=document.createElement('button');b.type='button';b.dataset.k=k;b.textContent=e[2];b.addEventListener('click',function(){fx(k)});fl.appendChild(b)});function fx(k){if(k!==undefined)fi=k;var e=FD[fi],m=M[cur],p=e[1].split('MOD/').join('docs/modules/'+m[0]+'-'+m[1]+'/'),h=document.getElementById('mg');if(h)h.textContent='Module '+m[0]+': 8 file chuẩn';[].forEach.call(fl.children,function(b){if(b.dataset.k!==undefined)b.setAttribute('aria-pressed',b.dataset.k==fi?'true':'false')});$('#fp').innerHTML='<h3>'+e[2]+'</h3><code>'+p+'</code><dl><dt>Là gì</dt><dd>'+e[3]+'</dd><dt>Bên trong</dt><dd>'+e[4]+'</dd><dt>Ai đọc</dt><dd>'+e[5]+'</dd></dl>'}show(4,false);
+</script>
+</body></html>

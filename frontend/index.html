@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f5f1" />
+    <meta name="description" content="Bản đồ roadmap HealthBeauty: 16 module dữ liệu, AI và nền tảng." />
+    <title>HealthBeauty · Bản đồ dự án</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main>
+      <header class="hero">
+        <div>
+          <p class="eyebrow">HEALTHBEAUTY / PROJECT MAP</p>
+          <h1>HealthBeauty <span>· Bản đồ dự án</span></h1>
+          <p class="muted">Theo dõi luồng dữ liệu, roadmap 16 module và trạng thái triển khai trong một giao diện.</p>
+        </div>
+        <button id="theme-toggle" class="icon-button" type="button" aria-label="Đổi giao diện sáng tối">◐</button>
+      </header>
+
+      <section class="stats" aria-label="Tổng quan dự án">
+        <article class="stat"><strong id="module-count">16</strong><span>module roadmap</span></article>
+        <article class="stat"><strong id="skill-count">22</strong><span>skill dự kiến</span></article>
+        <article class="stat"><strong>8</strong><span>mục docs/module</span></article>
+        <article class="stat"><strong id="active-count">0</strong><span>module active</span><div class="progress"><i id="progress-bar"></i></div></article>
+      </section>
+
+      <section class="toolbar" aria-label="Lọc module">
+        <div class="filters">
+          <button class="filter selected" data-filter="all" aria-pressed="true" type="button">Tất cả</button>
+          <button class="filter data" data-filter="data-engineering" aria-pressed="false" type="button">Data Engineer</button>
+          <button class="filter ai" data-filter="ai-engineering" aria-pressed="false" type="button">AI Engineer</button>
+          <button class="filter shared" data-filter="shared" aria-pressed="false" type="button">Chung</button>
+        </div>
+        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Tìm module, skill, roadmap…" aria-label="Tìm module, skill hoặc roadmap" /></label>
+      </section>
+
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <section>
+        <div class="section-heading"><div><p class="eyebrow">01 / ROADMAP</p><h2>Dòng chảy dự án</h2></div><p class="muted">Chọn module để xem đầu vào, đầu ra và tài liệu.</p></div>
+        <div id="lanes" class="lanes"></div>
+      </section>
+
+      <section>
+        <div class="section-heading"><div><p class="eyebrow">02 / MODULE</p><h2>Chi tiết module</h2></div></div>
+        <div class="detail-grid">
+          <article id="module-detail" class="panel" aria-live="polite"></article>
+          <article class="panel tree-panel"><div class="panel-heading"><div><p class="eyebrow">DOCS TREE</p><h3>Thư mục tài liệu</h3></div><span class="folder-icon">⌘</span></div><pre id="doc-tree"></pre></article>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-heading"><div><p class="eyebrow">03 / SKILLS</p><h2>Skills theo nhóm</h2></div><p class="muted">Chọn skill để mở module sở hữu.</p></div>
+        <div id="skills" class="skill-groups"></div>
+      </section>
+
+      <section>
+        <div class="section-heading"><div><p class="eyebrow">04 / REPOSITORY</p><h2>Cây repo</h2></div><p class="muted">Cấu trúc kết hợp Python, Node.js, Docker và CI/CD trên GitHub.</p></div>
+        <pre class="repo-tree"><b>healthbeauty/</b>
+├── <span class="tree-data">backend/</span>             Python API + SQLite
+├── <span class="tree-ai">frontend/</span>            Node.js build + giao diện web
+├── data/                 Dữ liệu roadmap và golden set
+├── dbt/                  raw → staging → marts
+├── docs/                 Kiến trúc, module, vận hành
+├── skills/               Quy trình theo nhóm
+├── tests/                Kiểm thử Python
+├── Dockerfile            Build đa giai đoạn
+├── compose.yaml          Chạy app và lưu trạng thái
+└── .github/workflows/    GitHub Actions CI/CD</pre>
+      </section>
+
+      <section>
+        <div class="section-heading"><div><p class="eyebrow">05 / REFERENCE</p><h2>Giải thích cấu trúc</h2></div></div>
+        <div class="reference-grid">
+          <nav id="file-list" class="file-list" aria-label="Danh sách thành phần"></nav>
+          <article id="file-detail" class="panel file-detail" aria-live="polite"></article>
+        </div>
+      </section>
+
+      <footer class="footer">Bản đồ roadmap, không phải công cụ chẩn đoán hay kê đơn. Nội dung sức khỏe cần nguồn trích dẫn và bước kiểm chứng.</footer>
+    </main>
+    <script type="module" src="/src/app.js"></script>
+  </body>
+</html>

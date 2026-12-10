@@ -1,0 +1,15 @@
+services:
+  app:
+    build:
+      context: .
+    ports:
+      - "8080:8000"
+    environment:
+      PORT: "8000"
+      HEALTHBEAUTY_DB_PATH: /state/status.sqlite3
+    volumes:
+      - healthbeauty-state:/state
+    restart: unless-stopped
+
+volumes:
+  healthbeauty-state:
