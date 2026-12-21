@@ -1,4 +1,4 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -8,10 +8,11 @@ const sourceFiles = [
   ["index.html", "index.html"],
   ["style.css", "style.css"],
   ["src/app.js", "src/app.js"],
-  ["src/modules.json", "modules.json"],
+  ["src/modules.json", "src/modules.json"],
 ];
 const output = path.join(frontend, "dist");
 
+await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 for (const [source, destination] of sourceFiles) {
   const destinationPath = path.join(output, destination);

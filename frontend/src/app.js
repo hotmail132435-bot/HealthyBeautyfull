@@ -419,7 +419,7 @@ function setTheme() {
 
 async function initialize() {
   try {
-    const response = await fetch("/modules.json");
+    const response = await fetch("/src/modules.json");
     if (!response.ok) throw new Error(`Không tải được dữ liệu module (${response.status})`);
     modules = await response.json();
     $("#module-count").textContent = String(modules.length);
