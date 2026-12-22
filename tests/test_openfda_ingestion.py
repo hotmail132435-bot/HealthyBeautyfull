@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import tempfile
 import unittest
 import urllib.error
@@ -7,6 +8,7 @@ import urllib.request
 from datetime import UTC, datetime
 from email.message import Message
 from pathlib import Path
+from unittest import mock
 
 from src.application.ingest_source import ingest_source
 from src.domain.ingestion import (
@@ -418,6 +420,112 @@ class OpenFDAIngestionTests(unittest.TestCase):
                     connector,
                     store,
                 )
+
+    def test_api_key_never_leaks_to_raw_files_logs_or_errors(self):
+        secret_value = "test-dummy-env-secret"
+        seen_urls: list[str] = []
+
+        def ok_transport(request: urllib.request.Request, timeout: float):
+            seen_urls.append(request.full_url)
+            return _FakeHttpResponse(json.dumps(self.page1).encode("utf-8"))
+
+        with mock.patch.dict(os.environ, {"OPENFDA_API_KEY": secret_value}):
+            connector = OpenFDADrugLabelConnector(
+                http_client=HttpJsonClient(timeout_seconds=8.0, transport=ok_transport),
+                now_fn=lambda: datetime(2026, 12, 22, 16, 20, 0, tzinfo=UTC),
+            )
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                store = JsonlRawRecordStore(raw_root=Path(tmp_dir))
+                spec = IngestionSpec(source_id="openfda_drug_label", max_records=2, page_size=2)
+                with self.assertLogs("src.infrastructure.connectors.openfda", level="INFO") as logs:
+                    ingest_source(spec, self.catalog, connector, store)
+
+                self.assertEqual(len(seen_urls), 1)
+                self.assertIn(f"api_key={secret_value}", seen_urls[0])
+                joined_logs = "\n".join(logs.output)
+                self.assertNotIn(secret_value, joined_logs)
+                self.assertNotIn("api_key", joined_logs)
+
+                source_dir = Path(tmp_dir) / "openfda_drug_label"
+                raw_files = [p for p in source_dir.rglob("*") if p.is_file()]
+                self.assertGreaterEqual(len(raw_files), 3)
+                for raw_file in raw_files:
+                    text = raw_file.read_text(encoding="utf-8")
+                    self.assertNotIn(secret_value, text)
+                    self.assertNotIn("api_key", text)
+
+            failing_client = HttpJsonClient(
+                timeout_seconds=8.0,
+                retry_policy=RetryPolicy(max_attempts=1),
+                transport=lambda req, t: _raise_http_error(req.full_url, 503),
+            )
+            failing_connector = OpenFDADrugLabelConnector(http_client=failing_client)
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                store = JsonlRawRecordStore(raw_root=Path(tmp_dir))
+                with self.assertRaises(HttpClientError) as ctx:
+                    ingest_source(
+                        IngestionSpec(source_id="openfda_drug_label", max_records=2, page_size=2),
+                        self.catalog,
+                        failing_connector,
+                        store,
+                    )
+                self.assertNotIn(secret_value, str(ctx.exception))
+                self.assertNotIn("api_key", str(ctx.exception))
+
+    def test_exhausted_retries_raises_http_client_error(self):
+        clock = _FakeClock()
+        http_attempts = 0
+
+        def always_503(request: urllib.request.Request, timeout: float):
+            nonlocal http_attempts
+            http_attempts += 1
+            raise _make_http_error(request.full_url, 503)
+
+        http_client = HttpJsonClient(
+            timeout_seconds=5.0,
+            retry_policy=RetryPolicy(max_attempts=3, base_backoff_seconds=0.5),
+            sleeper=clock.sleep,
+            transport=always_503,
+        )
+        with self.assertRaises(HttpClientError) as http_ctx:
+            http_client.get_json("https://api.fda.gov/drug/label.json?limit=1")
+        self.assertEqual(http_ctx.exception.status_code, 503)
+        self.assertEqual(http_attempts, 3)
+        self.assertEqual(clock.sleeps, [0.5, 1.0])
+
+        net_clock = _FakeClock()
+        net_attempts = 0
+
+        def always_url_error(request: urllib.request.Request, timeout: float):
+            nonlocal net_attempts
+            net_attempts += 1
+            raise urllib.error.URLError("temporary network drop")
+
+        net_client = HttpJsonClient(
+            timeout_seconds=5.0,
+            retry_policy=RetryPolicy(max_attempts=3, base_backoff_seconds=0.5),
+            sleeper=net_clock.sleep,
+            transport=always_url_error,
+        )
+        with self.assertRaises(HttpClientError) as net_ctx:
+            net_client.get_json("https://api.fda.gov/drug/label.json?limit=1")
+        self.assertIsNone(net_ctx.exception.status_code)
+        self.assertEqual(net_attempts, 3)
+        self.assertEqual(net_clock.sleeps, [0.5, 1.0])
+
+    def test_default_urlopen_passes_explicit_timeout(self):
+        client = HttpJsonClient(timeout_seconds=7.5)
+        fake_response = _FakeHttpResponse(json.dumps({"results": []}).encode("utf-8"))
+        with mock.patch("urllib.request.urlopen", return_value=fake_response) as mocked_urlopen:
+            payload = client.get_json("https://api.fda.gov/drug/label.json?limit=1")
+        self.assertEqual(payload, {"results": []})
+        mocked_urlopen.assert_called_once()
+        _, kwargs = mocked_urlopen.call_args
+        self.assertEqual(kwargs.get("timeout"), 7.5)
+
+
+def _raise_http_error(url: str, code: int):
+    raise _make_http_error(url, code)
 
 
 if __name__ == "__main__":
