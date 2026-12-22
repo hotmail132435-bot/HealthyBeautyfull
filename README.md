@@ -66,7 +66,7 @@ Cài đặt và chạy linter cục bộ (dev-only: `ruff` cho Python — `--gro
 py -m venv .venv
 .venv\Scripts\python.exe -m pip install --upgrade pip
 .venv\Scripts\python.exe -m pip install --group dev
-.venv\Scripts\ruff.exe check backend src tests
+.venv\Scripts\ruff.exe check .
 
 npm ci
 npm run lint

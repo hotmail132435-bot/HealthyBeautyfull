@@ -42,5 +42,5 @@ py -m src.interfaces.cli ingest --source openfda_drug_label --limit 100
 
 ```powershell
 py -m unittest discover -s tests -v
-.venv\Scripts\ruff.exe check backend src tests
+.venv\Scripts\ruff.exe check .
 ```
