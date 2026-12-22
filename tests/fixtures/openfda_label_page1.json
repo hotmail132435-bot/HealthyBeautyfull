@@ -1,0 +1,35 @@
+{
+  "meta": {
+    "results": {
+      "skip": 0,
+      "limit": 2,
+      "total": 4
+    }
+  },
+  "results": [
+    {
+      "id": "lbl-001-v1",
+      "set_id": "set-001",
+      "version": "1",
+      "effective_time": "20260115",
+      "openfda": {
+        "brand_name": ["SampleCare Pain Relief"],
+        "generic_name": ["acetaminophen"],
+        "product_type": ["HUMAN OTC DRUG"]
+      },
+      "purpose": ["Pain reliever / fever reducer"]
+    },
+    {
+      "id": "lbl-002-v1",
+      "set_id": "set-002",
+      "version": "1",
+      "effective_time": "20260201",
+      "openfda": {
+        "brand_name": ["DermaShield SPF 30"],
+        "generic_name": ["zinc oxide"],
+        "product_type": ["HUMAN OTC DRUG"]
+      },
+      "purpose": ["Sunscreen"]
+    }
+  ]
+}

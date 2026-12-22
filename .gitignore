@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 *.sqlite3
+data/raw/
 .venv/
 node_modules/
 frontend/dist/

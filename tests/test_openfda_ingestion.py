@@ -1,0 +1,424 @@
+import io
+import json
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+from datetime import UTC, datetime
+from email.message import Message
+from pathlib import Path
+
+from src.application.ingest_source import ingest_source
+from src.domain.ingestion import (
+    ContentConflictError,
+    FetchBatch,
+    HttpClientError,
+    IngestionError,
+    IngestionSpec,
+    RawRecord,
+    RecordIdentityError,
+    compute_payload_sha256,
+)
+from src.domain.source_governance import (
+    RateLimitPolicy,
+    SourceNotApprovedError,
+    SourceNotFoundError,
+    SourceProfile,
+)
+from src.infrastructure.connectors.openfda import OpenFDADrugLabelConnector
+from src.infrastructure.http_client import HttpJsonClient, RateLimiter, RetryPolicy, sanitize_url
+from src.infrastructure.source_catalog import DEFAULT_CATALOG_PATH, load_source_catalog
+from src.infrastructure.storage.raw_store import JsonlRawRecordStore
+
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
+
+
+class _FakeHttpResponse:
+    def __init__(self, body: bytes, status: int = 200) -> None:
+        self._body = body
+        self.status = status
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+class _FakeClock:
+    def __init__(self) -> None:
+        self.now = 100.0
+        self.sleeps: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def _make_http_error(url: str, code: int, headers_dict: dict[str, str] | None = None):
+    hdrs = Message()
+    for key, value in (headers_dict or {}).items():
+        hdrs[key] = value
+    return urllib.error.HTTPError(
+        url=url,
+        code=code,
+        msg=f"HTTP {code}",
+        hdrs=hdrs,
+        fp=io.BytesIO(b'{"error": "temporary"}'),
+    )
+
+
+class OpenFDAIngestionTests(unittest.TestCase):
+    def setUp(self):
+        self.catalog = load_source_catalog(DEFAULT_CATALOG_PATH)
+        self.page1 = json.loads((FIXTURES_DIR / "openfda_label_page1.json").read_text("utf-8"))
+        self.page2 = json.loads((FIXTURES_DIR / "openfda_label_page2.json").read_text("utf-8"))
+
+    def test_paginated_ingestion_writes_raw_provenance_and_masks_api_key(self):
+        captured_requests: list[tuple[str, float]] = []
+
+        def transport(request: urllib.request.Request, timeout: float):
+            captured_requests.append((request.full_url, timeout))
+            if "skip=0" in request.full_url:
+                return _FakeHttpResponse(json.dumps(self.page1).encode("utf-8"))
+            if "skip=2" in request.full_url:
+                return _FakeHttpResponse(json.dumps(self.page2).encode("utf-8"))
+            raise AssertionError(f"Unexpected URL: {request.full_url}")
+
+        clock = _FakeClock()
+        http_client = HttpJsonClient(timeout_seconds=12.0, sleeper=clock.sleep, transport=transport)
+        connector = OpenFDADrugLabelConnector(
+            http_client=http_client,
+            environ={"OPENFDA_API_KEY": "test-dummy-openfda-key"},
+            now_fn=lambda: datetime(2026, 12, 22, 15, 35, 0, tzinfo=UTC),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            store = JsonlRawRecordStore(raw_root=Path(tmp_dir))
+            spec = IngestionSpec(source_id="openfda_drug_label", max_records=4, page_size=2)
+            report = ingest_source(spec, self.catalog, connector, store)
+
+            self.assertEqual(report.records_fetched, 4)
+            self.assertEqual(report.records_written, 4)
+            self.assertEqual(report.records_skipped_duplicate, 0)
+            self.assertEqual(report.pages_fetched, 2)
+            self.assertEqual(len(captured_requests), 2)
+            self.assertTrue(all(timeout == 12.0 for _, timeout in captured_requests))
+            self.assertTrue(
+                all("api_key=test-dummy-openfda-key" in url for url, _ in captured_requests)
+            )
+            self.assertTrue(all("api_key" not in url for url in report.request_urls))
+
+            records_file = Path(tmp_dir) / "openfda_drug_label" / "records.jsonl"
+            lines = records_file.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 4)
+            first = json.loads(lines[0])
+            self.assertEqual(first["source_id"], "openfda_drug_label")
+            self.assertEqual(first["record_key"], "set-001:1")
+            self.assertEqual(first["identity"], {"set_id": "set-001", "version": "1"})
+            self.assertEqual(first["fetched_at"], "2026-12-22T15:35:00Z")
+            self.assertNotIn("api_key", first["source_url"])
+            self.assertNotIn("test-dummy-openfda-key", first["source_url"])
+            self.assertEqual(first["payload"], self.page1["results"][0])
+            self.assertEqual(
+                first["payload_sha256"],
+                compute_payload_sha256(self.page1["results"][0]),
+            )
+            manifest = json.loads(Path(report.manifest_path).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["records_written"], 4)
+            self.assertNotIn("test-dummy-openfda-key", json.dumps(manifest))
+
+    def test_rerun_is_idempotent_and_preserves_new_label_version(self):
+        def transport(request: urllib.request.Request, timeout: float):
+            if "skip=0" in request.full_url:
+                return _FakeHttpResponse(json.dumps(self.page1).encode("utf-8"))
+            return _FakeHttpResponse(json.dumps(self.page2).encode("utf-8"))
+
+        clock = _FakeClock()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            store = JsonlRawRecordStore(raw_root=Path(tmp_dir))
+            connector = OpenFDADrugLabelConnector(
+                http_client=HttpJsonClient(
+                    timeout_seconds=10.0,
+                    sleeper=clock.sleep,
+                    transport=transport,
+                ),
+                environ={},
+                now_fn=lambda: datetime(2026, 12, 22, 15, 40, 0, tzinfo=UTC),
+            )
+            spec = IngestionSpec(source_id="openfda_drug_label", max_records=4, page_size=2)
+
+            first_report = ingest_source(spec, self.catalog, connector, store)
+            second_report = ingest_source(spec, self.catalog, connector, store)
+
+            self.assertEqual(first_report.records_written, 4)
+            self.assertEqual(second_report.records_fetched, 4)
+            self.assertEqual(second_report.records_written, 0)
+            self.assertEqual(second_report.records_skipped_duplicate, 4)
+
+            updated_payload = json.loads(json.dumps(self.page1["results"][0]))
+            updated_payload["id"] = "lbl-001-v2"
+            updated_payload["version"] = "2"
+            updated_page = {
+                "meta": {"results": {"skip": 0, "limit": 1, "total": 1}},
+                "results": [updated_payload],
+            }
+
+            v2_connector = OpenFDADrugLabelConnector(
+                http_client=HttpJsonClient(
+                    timeout_seconds=10.0,
+                    transport=lambda req, t: _FakeHttpResponse(
+                        json.dumps(updated_page).encode("utf-8")
+                    ),
+                ),
+                environ={},
+                now_fn=lambda: datetime(2026, 12, 22, 15, 45, 0, tzinfo=UTC),
+            )
+            v2_report = ingest_source(
+                IngestionSpec(source_id="openfda_drug_label", max_records=1, page_size=1),
+                self.catalog,
+                v2_connector,
+                store,
+            )
+            self.assertEqual(v2_report.records_written, 1)
+            records_file = Path(tmp_dir) / "openfda_drug_label" / "records.jsonl"
+            stored_keys = [
+                json.loads(line)["record_key"]
+                for line in records_file.read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual(
+                stored_keys,
+                ["set-001:1", "set-002:1", "set-003:1", "set-004:1", "set-001:2"],
+            )
+
+    def test_content_conflict_for_same_set_id_and_version_raises_without_appending(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            store = JsonlRawRecordStore(raw_root=Path(tmp_dir))
+            connector = OpenFDADrugLabelConnector(
+                http_client=HttpJsonClient(
+                    timeout_seconds=10.0,
+                    transport=lambda req, t: _FakeHttpResponse(
+                        json.dumps(self.page1).encode("utf-8")
+                    ),
+                ),
+                environ={},
+                now_fn=lambda: datetime(2026, 12, 22, 15, 50, 0, tzinfo=UTC),
+            )
+            ingest_source(
+                IngestionSpec(source_id="openfda_drug_label", max_records=2, page_size=2),
+                self.catalog,
+                connector,
+                store,
+            )
+
+            tampered = json.loads(json.dumps(self.page1))
+            tampered["results"][0]["purpose"] = ["Tampered content"]
+            tampered_connector = OpenFDADrugLabelConnector(
+                http_client=HttpJsonClient(
+                    timeout_seconds=10.0,
+                    transport=lambda req, t: _FakeHttpResponse(
+                        json.dumps(tampered).encode("utf-8")
+                    ),
+                ),
+                environ={},
+                now_fn=lambda: datetime(2026, 12, 22, 15, 55, 0, tzinfo=UTC),
+            )
+            with self.assertRaises(ContentConflictError):
+                ingest_source(
+                    IngestionSpec(source_id="openfda_drug_label", max_records=2, page_size=2),
+                    self.catalog,
+                    tampered_connector,
+                    store,
+                )
+
+            records_file = Path(tmp_dir) / "openfda_drug_label" / "records.jsonl"
+            self.assertEqual(len(records_file.read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_retry_on_429_and_503_respects_retry_after_and_no_retry_on_400(self):
+        clock = _FakeClock()
+        attempts = 0
+
+        def transient_transport(request: urllib.request.Request, timeout: float):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise _make_http_error(request.full_url, 429, {"Retry-After": "2"})
+            if attempts == 2:
+                raise _make_http_error(request.full_url, 503)
+            return _FakeHttpResponse(json.dumps({"results": []}).encode("utf-8"))
+
+        client = HttpJsonClient(
+            timeout_seconds=5.0,
+            retry_policy=RetryPolicy(max_attempts=3, base_backoff_seconds=0.5),
+            sleeper=clock.sleep,
+            transport=transient_transport,
+        )
+        limiter = RateLimiter(requests_per_minute=240, clock=clock.monotonic, sleeper=clock.sleep)
+        payload = client.get_json(
+            "https://api.fda.gov/drug/label.json?limit=1",
+            rate_limiter=limiter,
+        )
+        self.assertEqual(payload, {"results": []})
+        self.assertEqual(attempts, 3)
+        self.assertEqual(clock.sleeps, [2.0, 1.0])
+
+        bad_attempts = 0
+
+        def bad_request_transport(request: urllib.request.Request, timeout: float):
+            nonlocal bad_attempts
+            bad_attempts += 1
+            raise _make_http_error(request.full_url, 400)
+
+        strict_client = HttpJsonClient(
+            timeout_seconds=5.0,
+            retry_policy=RetryPolicy(max_attempts=3, base_backoff_seconds=0.5),
+            sleeper=clock.sleep,
+            transport=bad_request_transport,
+        )
+        with self.assertRaises(HttpClientError) as ctx:
+            strict_client.get_json("https://api.fda.gov/drug/label.json?api_key=test-dummy-key")
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertEqual(bad_attempts, 1)
+        self.assertNotIn("test-dummy-key", str(ctx.exception))
+
+    def test_rate_limiter_enforces_minimum_interval_and_requires_positive_timeout(self):
+        clock = _FakeClock()
+        limiter = RateLimiter(requests_per_minute=240, clock=clock.monotonic, sleeper=clock.sleep)
+        limiter.wait_if_needed()
+        limiter.wait_if_needed()
+        self.assertEqual(len(clock.sleeps), 1)
+        self.assertAlmostEqual(clock.sleeps[0], 0.25)
+
+        with self.assertRaises(ValueError):
+            HttpJsonClient(timeout_seconds=0)
+        self.assertEqual(
+            sanitize_url(
+                "https://api.fda.gov/drug/label.json?limit=10&api_key=test-dummy-val&skip=0"
+            ),
+            "https://api.fda.gov/drug/label.json?limit=10&skip=0",
+        )
+
+    def test_governance_gate_and_missing_identity_and_extensible_second_connector(self):
+        pending_profile = SourceProfile(
+            source_id="pending_src",
+            name="Pending",
+            base_url="https://api.example.org/data.json",
+            terms_url="https://example.org/terms",
+            terms_summary="Pending review.",
+            rate_limit=RateLimitPolicy(60, 1000, None, 100, 1000),
+            update_frequency="weekly",
+            trust_tier="tier_1",
+            decision="pending",
+            record_id_fields=("id",),
+        )
+        approved_other = SourceProfile(
+            source_id="pubmed_mock",
+            name="PubMed Mock",
+            base_url="https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
+            terms_url="https://www.ncbi.nlm.nih.gov/home/about/policies/",
+            terms_summary="Public NIH/NLM research metadata.",
+            rate_limit=RateLimitPolicy(180, 10000, None, 100, None),
+            update_frequency="daily",
+            trust_tier="tier_1",
+            decision="approved",
+            record_id_fields=("pmid",),
+        )
+        profiles = {
+            **self.catalog,
+            "pending_src": pending_profile,
+            "pubmed_mock": approved_other,
+        }
+
+        called = False
+
+        def fail_if_called(request, timeout):
+            nonlocal called
+            called = True
+            raise AssertionError("Transport must not run for blocked sources")
+
+        connector = OpenFDADrugLabelConnector(
+            http_client=HttpJsonClient(timeout_seconds=5.0, transport=fail_if_called),
+            environ={},
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            store = JsonlRawRecordStore(raw_root=Path(tmp_dir))
+            with self.assertRaises(SourceNotApprovedError):
+                ingest_source(
+                    IngestionSpec(source_id="pending_src", max_records=10),
+                    profiles,
+                    connector,
+                    store,
+                )
+            with self.assertRaises(SourceNotFoundError):
+                ingest_source(
+                    IngestionSpec(source_id="unknown_src", max_records=10),
+                    profiles,
+                    connector,
+                    store,
+                )
+            self.assertFalse(called)
+
+            bad_record_page = {"results": [{"set_id": "only-set-id"}]}
+            bad_connector = OpenFDADrugLabelConnector(
+                http_client=HttpJsonClient(
+                    timeout_seconds=5.0,
+                    transport=lambda req, t: _FakeHttpResponse(
+                        json.dumps(bad_record_page).encode("utf-8")
+                    ),
+                ),
+                environ={},
+            )
+            with self.assertRaises(RecordIdentityError):
+                ingest_source(
+                    IngestionSpec(source_id="openfda_drug_label", max_records=1, page_size=1),
+                    profiles,
+                    bad_connector,
+                    store,
+                )
+
+            class MockPubMedConnector:
+                def fetch(self, profile: SourceProfile, spec: IngestionSpec) -> FetchBatch:
+                    article = {"pmid": "12345678", "title": "Skin barrier study"}
+                    return FetchBatch(
+                        records=(
+                            RawRecord(
+                                source_id=profile.source_id,
+                                record_key="12345678",
+                                identity={"pmid": "12345678"},
+                                source_url=profile.base_url,
+                                fetched_at="2026-12-22T16:00:00Z",
+                                payload=article,
+                                payload_sha256=compute_payload_sha256(article),
+                            ),
+                        ),
+                        pages_fetched=1,
+                        request_urls=(profile.base_url,),
+                        fetched_at="2026-12-22T16:00:00Z",
+                    )
+
+            other_report = ingest_source(
+                IngestionSpec(source_id="pubmed_mock", max_records=1, page_size=1),
+                profiles,
+                MockPubMedConnector(),
+                store,
+            )
+            self.assertEqual(other_report.records_written, 1)
+            self.assertTrue((Path(tmp_dir) / "pubmed_mock" / "records.jsonl").is_file())
+
+            with self.assertRaises(IngestionError):
+                ingest_source(
+                    IngestionSpec(source_id="openfda_drug_label", max_records=501),
+                    profiles,
+                    connector,
+                    store,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

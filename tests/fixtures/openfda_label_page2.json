@@ -1,0 +1,35 @@
+{
+  "meta": {
+    "results": {
+      "skip": 2,
+      "limit": 2,
+      "total": 4
+    }
+  },
+  "results": [
+    {
+      "id": "lbl-003-v1",
+      "set_id": "set-003",
+      "version": "1",
+      "effective_time": "20260310",
+      "openfda": {
+        "brand_name": ["HydraCalm Barrier Cream"],
+        "generic_name": ["colloidal oatmeal"],
+        "product_type": ["HUMAN OTC DRUG"]
+      },
+      "purpose": ["Skin protectant"]
+    },
+    {
+      "id": "lbl-004-v1",
+      "set_id": "set-004",
+      "version": "1",
+      "effective_time": "20260405",
+      "openfda": {
+        "brand_name": ["ClearPore Wash"],
+        "generic_name": ["salicylic acid"],
+        "product_type": ["HUMAN OTC DRUG"]
+      },
+      "purpose": ["Acne treatment"]
+    }
+  ]
+}
