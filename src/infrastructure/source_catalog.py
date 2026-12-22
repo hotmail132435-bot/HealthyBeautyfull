@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
@@ -83,7 +81,6 @@ def get_source_profile(
     source_id: str,
     catalog_path: Path | None = None,
 ) -> SourceProfile:
-    """Return a validated profile by source_id or raise SourceNotFoundError."""
     catalog = load_source_catalog(catalog_path)
     if source_id not in catalog:
         raise SourceNotFoundError(f"Unknown source: {source_id}")
@@ -91,6 +88,5 @@ def get_source_profile(
 
 
 def list_source_profiles(catalog_path: Path | None = None) -> list[SourceProfile]:
-    """Return all validated source profiles sorted by source_id."""
     catalog = load_source_catalog(catalog_path)
     return [catalog[key] for key in sorted(catalog)]

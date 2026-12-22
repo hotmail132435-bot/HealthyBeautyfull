@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import json
 import time
 import urllib.error
@@ -15,7 +13,6 @@ SENSITIVE_QUERY_PARAMS = frozenset({"api_key", "apikey", "key", "token"})
 
 
 def sanitize_url(url: str) -> str:
-    """Strip credential query parameters before persisting or logging URLs."""
     parsed = urlsplit(url)
     kept = [
         (key, value)
@@ -45,7 +42,6 @@ class RateLimiter:
         self._last_request_at: float | None = None
 
     def wait_if_needed(self) -> float:
-        """Sleep until the minimum request interval has elapsed and return wait seconds."""
         now = self.clock()
         waited = 0.0
         if self._last_request_at is not None:
@@ -60,21 +56,13 @@ class RateLimiter:
 
 @dataclass(frozen=True)
 class RetryPolicy:
-    """Retry configuration for transient HTTP and network failures."""
-
     max_attempts: int = 3
     base_backoff_seconds: float = 0.5
     retryable_status_codes: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
 
-def _default_urlopen(request: urllib.request.Request, timeout: float) -> Any:
-    return urllib.request.urlopen(request, timeout=timeout)
-
-
 def _retry_after_seconds(headers: Any, fallback: float) -> float:
-    if headers is None:
-        return fallback
-    raw = headers.get("Retry-After")
+    raw = headers.get("Retry-After") if headers else None
     if raw is None:
         return fallback
     try:
@@ -101,7 +89,7 @@ class HttpJsonClient:
         self.timeout_seconds = float(timeout_seconds)
         self.retry_policy = policy
         self.sleeper = sleeper
-        self.transport = transport or _default_urlopen
+        self.transport = transport
 
     def get_json(
         self,
@@ -109,10 +97,10 @@ class HttpJsonClient:
         rate_limiter: RateLimiter | None = None,
     ) -> dict[str, Any]:
         """Fetch a JSON object from an HTTP(S) URL with rate limiting and retries."""
+        safe_url = sanitize_url(url)
         parsed = urlsplit(url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise HttpClientError(f"Unsupported URL: {sanitize_url(url)}")
-        safe_url = sanitize_url(url)
+            raise HttpClientError(f"Unsupported URL: {safe_url}")
         headers = {
             "Accept": "application/json",
             "User-Agent": "HealthBeauty-Ingestion/1.0",
@@ -123,7 +111,12 @@ class HttpJsonClient:
                 rate_limiter.wait_if_needed()
             request = urllib.request.Request(url, headers=headers, method="GET")
             try:
-                with self.transport(request, self.timeout_seconds) as response:
+                response_cm = (
+                    self.transport(request, self.timeout_seconds)
+                    if self.transport is not None
+                    else urllib.request.urlopen(request, timeout=self.timeout_seconds)
+                )
+                with response_cm as response:
                     raw_bytes = response.read()
                 decoded = json.loads(raw_bytes.decode("utf-8"))
                 if not isinstance(decoded, dict):
@@ -156,5 +149,3 @@ class HttpJsonClient:
                 ) from error
             except (UnicodeDecodeError, json.JSONDecodeError) as error:
                 raise HttpClientError(f"Invalid JSON payload from {safe_url}") from error
-
-        raise HttpClientError(f"Exhausted retries for {safe_url}")

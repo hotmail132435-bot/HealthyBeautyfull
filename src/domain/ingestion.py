@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping
@@ -13,27 +11,24 @@ MAX_SAMPLE_LIMIT = 500
 
 
 class IngestionError(Exception):
-    """Base error for M02 ingestion and storage operations."""
+    pass
 
 
 class RecordIdentityError(IngestionError):
-    """Raised when a fetched record lacks required identity fields."""
+    pass
 
 
 class ContentConflictError(IngestionError):
-    """Raised when an existing record identity is seen with a different content hash."""
+    pass
 
 
 class HttpClientError(IngestionError):
-    """Raised when an HTTP request fails or exhausts retries."""
-
     def __init__(self, message: str, status_code: int | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
 
 
 def compute_payload_sha256(payload: Mapping[str, Any]) -> str:
-    """Compute a deterministic SHA-256 hex digest for raw payload integrity checks."""
     canonical = json.dumps(
         payload,
         sort_keys=True,
@@ -45,8 +40,6 @@ def compute_payload_sha256(payload: Mapping[str, Any]) -> str:
 
 @dataclass(frozen=True)
 class RawRecord:
-    """Immutable raw record wrapper with provenance metadata."""
-
     source_id: str
     record_key: str
     identity: Mapping[str, str]
@@ -58,8 +51,6 @@ class RawRecord:
 
 @dataclass(frozen=True)
 class IngestionSpec:
-    """Parameters controlling a single sample ingestion run."""
-
     source_id: str
     max_records: int = DEFAULT_SAMPLE_LIMIT
     page_size: int = DEFAULT_SAMPLE_LIMIT
@@ -69,8 +60,6 @@ class IngestionSpec:
 
 @dataclass(frozen=True)
 class FetchBatch:
-    """Collection of fetched raw records and request telemetry for one run."""
-
     records: tuple[RawRecord, ...]
     pages_fetched: int
     request_urls: tuple[str, ...]
@@ -79,8 +68,6 @@ class FetchBatch:
 
 @dataclass(frozen=True)
 class IngestionReport:
-    """Summary counts and output paths returned after persisting a batch."""
-
     source_id: str
     fetched_at: str
     records_fetched: int

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import hashlib
 import json
 import os
@@ -33,16 +31,12 @@ class JsonlRawRecordStore:
     """Append-only raw JSONL landing store keyed by (source_id, record_key)."""
 
     def __init__(self, raw_root: Path | None = None) -> None:
-        self.raw_root = (
-            Path(raw_root).resolve() if raw_root is not None else DEFAULT_RAW_ROOT.resolve()
-        )
+        self.raw_root = Path(raw_root or DEFAULT_RAW_ROOT).resolve()
 
     def _source_dir(self, source_id: str) -> Path:
-        if not source_id or "/" in source_id or "\\" in source_id or ".." in source_id:
-            raise IngestionError(f"Invalid source_id for storage path: {source_id!r}")
         source_dir = (self.raw_root / source_id).resolve()
-        if self.raw_root not in source_dir.parents:
-            raise IngestionError(f"Unsafe storage directory for {source_id!r}")
+        if not source_id or source_dir.parent != self.raw_root:
+            raise IngestionError(f"Invalid source_id for storage path: {source_id!r}")
         return source_dir
 
     def _load_index(self, index_path: Path) -> dict[str, dict[str, Any]]:

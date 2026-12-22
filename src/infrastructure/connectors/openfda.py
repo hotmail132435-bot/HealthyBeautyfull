@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import logging
 import os
 from collections.abc import Callable, Mapping
@@ -33,15 +31,12 @@ class OpenFDADrugLabelConnector:
         self.environ = environ
         self.now_fn = now_fn or (lambda: datetime.now(UTC))
 
-    def _resolve_api_key(self, profile: SourceProfile) -> str:
-        if not profile.api_key_env_var:
-            return ""
-        env = os.environ if self.environ is None else self.environ
-        return str(env.get(profile.api_key_env_var, "")).strip()
-
     def fetch(self, profile: SourceProfile, spec: IngestionSpec) -> FetchBatch:
         """Fetch paginated openFDA drug label records within sample and rate limits."""
-        api_key = self._resolve_api_key(profile)
+        env = os.environ if self.environ is None else self.environ
+        api_key = (
+            str(env.get(profile.api_key_env_var, "")).strip() if profile.api_key_env_var else ""
+        )
         limiter = RateLimiter(
             requests_per_minute=profile.rate_limit.requests_per_minute,
             sleeper=self.http_client.sleeper,
@@ -77,9 +72,7 @@ class OpenFDADrugLabelConnector:
             pages_fetched += 1
             request_urls.append(clean_url)
 
-            results = payload.get("results")
-            if results is None:
-                results = []
+            results = [] if payload.get("results") is None else payload.get("results")
             if not isinstance(results, list):
                 raise IngestionError("openFDA response 'results' must be a list")
             if not results:
