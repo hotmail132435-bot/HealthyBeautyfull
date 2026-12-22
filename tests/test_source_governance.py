@@ -184,6 +184,22 @@ class SourceGovernanceTests(unittest.TestCase):
             with self.assertRaises(InvalidSourceProfileError):
                 load_source_catalog(bad_json)
 
+    def test_catalog_loader_rejects_null_strings_and_non_string_api_key_env_var(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            bad_entries = [
+                _sample_entry(terms_summary=None),
+                _sample_entry(source_id=None),
+                _sample_entry(notes=None),
+                _sample_entry(api_key_env_var=123),
+                _sample_entry(api_key_env_var="   "),
+            ]
+            for index, entry in enumerate(bad_entries):
+                cat_file = tmp_path / f"bad_{index}.json"
+                cat_file.write_text(json.dumps({"sources": [entry]}), encoding="utf-8")
+                with self.assertRaises(InvalidSourceProfileError):
+                    load_source_catalog(cat_file)
+
 
 if __name__ == "__main__":
     unittest.main()

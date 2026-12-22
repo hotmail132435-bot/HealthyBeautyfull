@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 from src.domain.source_governance import (
     InvalidSourceProfileError,
@@ -27,6 +28,15 @@ def _parse_rate_limit(raw: object) -> RateLimitPolicy:
         raise InvalidSourceProfileError(f"Missing rate_limit field: {error.args[0]}") from error
 
 
+def _require_str(raw: dict[str, Any], field_name: str) -> str:
+    if field_name not in raw:
+        raise InvalidSourceProfileError(f"Missing source profile field: {field_name}")
+    value = raw[field_name]
+    if not isinstance(value, str):
+        raise InvalidSourceProfileError(f"{field_name} must be a string")
+    return value
+
+
 def _parse_source_profile(raw: object) -> SourceProfile:
     if not isinstance(raw, dict):
         raise InvalidSourceProfileError("Each catalog entry must be a JSON object")
@@ -36,19 +46,27 @@ def _parse_source_profile(raw: object) -> SourceProfile:
             isinstance(field, str) for field in record_fields_raw
         ):
             raise InvalidSourceProfileError("record_id_fields must be a list of strings")
+        api_key_env_var = raw.get("api_key_env_var")
+        if api_key_env_var is not None and (
+            not isinstance(api_key_env_var, str) or not api_key_env_var.strip()
+        ):
+            raise InvalidSourceProfileError("api_key_env_var must be a non-empty string or null")
+        notes = raw.get("notes", "")
+        if not isinstance(notes, str):
+            raise InvalidSourceProfileError("notes must be a string")
         profile = SourceProfile(
-            source_id=str(raw["source_id"]),
-            name=str(raw["name"]),
-            base_url=str(raw["base_url"]),
-            terms_url=str(raw["terms_url"]),
-            terms_summary=str(raw["terms_summary"]),
+            source_id=_require_str(raw, "source_id"),
+            name=_require_str(raw, "name"),
+            base_url=_require_str(raw, "base_url"),
+            terms_url=_require_str(raw, "terms_url"),
+            terms_summary=_require_str(raw, "terms_summary"),
             rate_limit=_parse_rate_limit(raw["rate_limit"]),
-            update_frequency=str(raw["update_frequency"]),
-            trust_tier=str(raw["trust_tier"]),
-            decision=str(raw["decision"]),
-            api_key_env_var=raw.get("api_key_env_var"),
+            update_frequency=_require_str(raw, "update_frequency"),
+            trust_tier=_require_str(raw, "trust_tier"),
+            decision=_require_str(raw, "decision"),
+            api_key_env_var=api_key_env_var,
             record_id_fields=tuple(record_fields_raw),
-            notes=str(raw.get("notes", "")),
+            notes=notes,
         )
     except KeyError as error:
         raise InvalidSourceProfileError(f"Missing source profile field: {error.args[0]}") from error

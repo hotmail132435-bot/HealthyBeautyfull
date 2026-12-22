@@ -35,7 +35,7 @@ DEFAULT_CONNECTORS: dict[str, ConnectorFactory] = {
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="py -m src.interfaces.cli",
+        prog="python -m src.interfaces.cli",
         description="HealthBeauty M01-M02 source governance and sample ingestion CLI.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)

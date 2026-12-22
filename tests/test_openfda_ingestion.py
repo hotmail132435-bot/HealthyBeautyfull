@@ -1,3 +1,4 @@
+import http.client
 import io
 import json
 import os
@@ -522,6 +523,138 @@ class OpenFDAIngestionTests(unittest.TestCase):
         mocked_urlopen.assert_called_once()
         _, kwargs = mocked_urlopen.call_args
         self.assertEqual(kwargs.get("timeout"), 7.5)
+
+    def test_null_or_non_string_identity_fields_raise_record_identity_error(self):
+        invalid_items = [
+            {"set_id": None, "version": "1"},
+            {"set_id": "set-001", "version": None},
+            {"set_id": True, "version": "1"},
+            {"set_id": "set-001", "version": ["1"]},
+        ]
+        for item in invalid_items:
+            connector = OpenFDADrugLabelConnector(
+                http_client=HttpJsonClient(
+                    timeout_seconds=5.0,
+                    transport=lambda req, t, row=item: _FakeHttpResponse(
+                        json.dumps({"results": [row]}).encode("utf-8")
+                    ),
+                ),
+                environ={},
+            )
+            with self.assertRaises(RecordIdentityError):
+                connector.fetch(
+                    self.catalog["openfda_drug_label"],
+                    IngestionSpec(source_id="openfda_drug_label", max_records=1, page_size=1),
+                )
+
+    def test_incomplete_read_retries_and_exhaustion_raises_http_client_error(self):
+        clock = _FakeClock()
+        attempts = 0
+
+        def flaky_transport(request: urllib.request.Request, timeout: float):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise http.client.IncompleteRead(b"partial", 10)
+            return _FakeHttpResponse(json.dumps({"results": []}).encode("utf-8"))
+
+        client = HttpJsonClient(
+            timeout_seconds=5.0,
+            retry_policy=RetryPolicy(max_attempts=2, base_backoff_seconds=0.5),
+            sleeper=clock.sleep,
+            transport=flaky_transport,
+        )
+        self.assertEqual(
+            client.get_json("https://api.fda.gov/drug/label.json?limit=1"),
+            {"results": []},
+        )
+        self.assertEqual(attempts, 2)
+        self.assertEqual(clock.sleeps, [0.5])
+
+        def always_incomplete(request: urllib.request.Request, timeout: float):
+            raise http.client.IncompleteRead(b"partial", 10)
+
+        exhausted_client = HttpJsonClient(
+            timeout_seconds=5.0,
+            retry_policy=RetryPolicy(max_attempts=2, base_backoff_seconds=0.5),
+            sleeper=clock.sleep,
+            transport=always_incomplete,
+        )
+        with self.assertRaises(HttpClientError) as ctx:
+            exhausted_client.get_json("https://api.fda.gov/drug/label.json?limit=1")
+        self.assertIsNone(ctx.exception.status_code)
+
+    def test_raw_store_recovers_after_index_write_failure_and_avoids_manifest_collision(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            store = JsonlRawRecordStore(raw_root=Path(tmp_dir))
+            connector = OpenFDADrugLabelConnector(
+                http_client=HttpJsonClient(
+                    timeout_seconds=10.0,
+                    transport=lambda req, t: _FakeHttpResponse(
+                        json.dumps(self.page1).encode("utf-8")
+                    ),
+                ),
+                environ={},
+                now_fn=lambda: datetime(2026, 12, 22, 16, 30, 0, tzinfo=UTC),
+            )
+            spec = IngestionSpec(source_id="openfda_drug_label", max_records=2, page_size=2)
+            batch = connector.fetch(self.catalog["openfda_drug_label"], spec)
+
+            real_replace = os.replace
+            call_count = 0
+
+            def fail_first_replace(src, dst):
+                nonlocal call_count
+                call_count += 1
+                if call_count == 1:
+                    raise OSError("simulated disk full during index replace")
+                return real_replace(src, dst)
+
+            with mock.patch("src.infrastructure.storage.raw_store.os.replace", fail_first_replace):
+                with self.assertRaises(OSError):
+                    store.write_batch(spec, batch)
+
+            source_dir = Path(tmp_dir) / "openfda_drug_label"
+            self.assertEqual(list(source_dir.glob("*.tmp")), [])
+
+            retry_report = store.write_batch(spec, batch)
+            self.assertEqual(retry_report.records_written, 0)
+            self.assertEqual(retry_report.records_skipped_duplicate, 2)
+            records_file = source_dir / "records.jsonl"
+            self.assertEqual(len(records_file.read_text(encoding="utf-8").splitlines()), 2)
+
+            rerun_report = store.write_batch(spec, batch)
+            self.assertEqual(rerun_report.records_written, 0)
+            self.assertEqual(rerun_report.records_skipped_duplicate, 2)
+            self.assertNotEqual(retry_report.manifest_path, rerun_report.manifest_path)
+            self.assertTrue(Path(retry_report.manifest_path).is_file())
+            self.assertTrue(Path(rerun_report.manifest_path).is_file())
+
+    def test_openfda_connector_shares_clock_with_rate_limiter(self):
+        clock = _FakeClock()
+
+        def transport(request: urllib.request.Request, timeout: float):
+            if "skip=0" in request.full_url:
+                return _FakeHttpResponse(json.dumps(self.page1).encode("utf-8"))
+            return _FakeHttpResponse(json.dumps(self.page2).encode("utf-8"))
+
+        client = HttpJsonClient(
+            timeout_seconds=10.0,
+            sleeper=clock.sleep,
+            clock=clock.monotonic,
+            transport=transport,
+        )
+        connector = OpenFDADrugLabelConnector(
+            http_client=client,
+            environ={},
+            now_fn=lambda: datetime(2026, 12, 22, 16, 35, 0, tzinfo=UTC),
+        )
+        spec = IngestionSpec(source_id="openfda_drug_label", max_records=4, page_size=2)
+        connector.fetch(self.catalog["openfda_drug_label"], spec)
+        self.assertEqual(clock.sleeps, [0.25])
+
+        connector.fetch(self.catalog["openfda_drug_label"], spec)
+        self.assertEqual(clock.sleeps, [0.25, 0.25, 0.25])
 
 
 def _raise_http_error(url: str, code: int):

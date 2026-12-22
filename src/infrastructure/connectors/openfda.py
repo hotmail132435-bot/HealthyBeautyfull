@@ -2,6 +2,7 @@ import logging
 import os
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from typing import Any
 from urllib.parse import urlencode
 
 from src.domain.ingestion import (
@@ -18,6 +19,16 @@ from src.infrastructure.http_client import HttpJsonClient, RateLimiter, sanitize
 logger = logging.getLogger(__name__)
 
 
+def _extract_identity_value(item: Mapping[str, Any], field_name: str) -> str:
+    value = item.get(field_name)
+    if isinstance(value, bool) or not isinstance(value, str | int):
+        raise RecordIdentityError(f"openFDA record missing or invalid {field_name!r}")
+    cleaned = str(value).strip()
+    if not cleaned:
+        raise RecordIdentityError(f"openFDA record missing or invalid {field_name!r}")
+    return cleaned
+
+
 class OpenFDADrugLabelConnector:
     """Connector for the openFDA drug product labeling endpoint."""
 
@@ -30,6 +41,7 @@ class OpenFDADrugLabelConnector:
         self.http_client = http_client or HttpJsonClient()
         self.environ = environ
         self.now_fn = now_fn or (lambda: datetime.now(UTC))
+        self._limiters: dict[str, RateLimiter] = {}
 
     def fetch(self, profile: SourceProfile, spec: IngestionSpec) -> FetchBatch:
         """Fetch paginated openFDA drug label records within sample and rate limits."""
@@ -37,10 +49,15 @@ class OpenFDADrugLabelConnector:
         api_key = (
             str(env.get(profile.api_key_env_var, "")).strip() if profile.api_key_env_var else ""
         )
-        limiter = RateLimiter(
-            requests_per_minute=profile.rate_limit.requests_per_minute,
-            sleeper=self.http_client.sleeper,
-        )
+        rpm = profile.rate_limit.requests_per_minute
+        limiter = self._limiters.get(profile.source_id)
+        if limiter is None or limiter.requests_per_minute != rpm:
+            limiter = RateLimiter(
+                requests_per_minute=rpm,
+                clock=self.http_client.clock,
+                sleeper=self.http_client.sleeper,
+            )
+            self._limiters[profile.source_id] = limiter
         fetched_at = self.now_fn().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         records: list[RawRecord] = []
@@ -81,12 +98,8 @@ class OpenFDADrugLabelConnector:
             for item in results:
                 if not isinstance(item, dict):
                     raise IngestionError("openFDA result item must be a JSON object")
-                set_id = str(item.get("set_id", "")).strip()
-                version = str(item.get("version", "")).strip()
-                if not set_id or not version:
-                    raise RecordIdentityError(
-                        "openFDA record missing required 'set_id' or 'version'"
-                    )
+                set_id = _extract_identity_value(item, "set_id")
+                version = _extract_identity_value(item, "version")
                 records.append(
                     RawRecord(
                         source_id=profile.source_id,

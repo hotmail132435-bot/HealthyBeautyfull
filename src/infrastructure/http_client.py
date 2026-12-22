@@ -1,3 +1,4 @@
+import http.client
 import json
 import time
 import urllib.error
@@ -80,6 +81,7 @@ class HttpJsonClient:
         retry_policy: RetryPolicy | None = None,
         sleeper: Callable[[float], None] = time.sleep,
         transport: Callable[[urllib.request.Request, float], Any] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
@@ -90,6 +92,7 @@ class HttpJsonClient:
         self.retry_policy = policy
         self.sleeper = sleeper
         self.transport = transport
+        self.clock = clock
 
     def get_json(
         self,
@@ -139,7 +142,12 @@ class HttpJsonClient:
                     f"HTTP {status} for {safe_url}",
                     status_code=status,
                 ) from error
-            except (urllib.error.URLError, TimeoutError, OSError) as error:
+            except (
+                urllib.error.URLError,
+                http.client.HTTPException,
+                TimeoutError,
+                OSError,
+            ) as error:
                 if attempt < self.retry_policy.max_attempts:
                     backoff = self.retry_policy.base_backoff_seconds * (2 ** (attempt - 1))
                     self.sleeper(backoff)
