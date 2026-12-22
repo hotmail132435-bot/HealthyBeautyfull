@@ -1,0 +1,8 @@
+# Never put passwords or secrets directly in profiles.yml; use env_var().
+healthbeauty:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'data/warehouse/healthbeauty.duckdb') }}"
+      threads: 4

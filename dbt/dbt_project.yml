@@ -1,0 +1,26 @@
+name: "healthbeauty"
+version: "0.1.0"
+config-version: 2
+
+profile: "healthbeauty"
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+clean-targets:
+  - "target"
+  - "dbt_packages"
+  - "logs"
+
+vars:
+  raw_records_path: "tests/fixtures/openfda_dbt_sample.jsonl"
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  healthbeauty:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

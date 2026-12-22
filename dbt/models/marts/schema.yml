@@ -1,0 +1,69 @@
+version: 2
+
+models:
+  - name: mart_drug_labels
+    description: "Grain: one row per drug label set_id (latest ingested version)."
+    columns:
+      - name: drug_label_sk
+        tests:
+          - unique
+          - not_null
+      - name: set_id
+        tests:
+          - unique
+          - not_null
+      - name: latest_record_key
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_openfda_drug_labels')
+                field: record_key
+      - name: latest_version
+        tests:
+          - not_null
+      - name: label_version_count
+        tests:
+          - not_null
+      - name: manufacturer_name
+        tests:
+          - not_null
+      - name: product_type
+        tests:
+          - not_null
+      - name: route
+        tests:
+          - not_null
+      - name: substance_count
+        tests:
+          - not_null
+      - name: active_ingredient_section_count
+        tests:
+          - not_null
+      - name: has_openfda_metadata
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+                quote: false
+      - name: has_warnings
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+                quote: false
+      - name: source_url
+        tests:
+          - not_null
+      - name: fetched_at
+        tests:
+          - not_null
+      - name: ingest_date
+        tests:
+          - not_null
+      - name: payload_sha256
+        tests:
+          - not_null

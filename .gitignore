@@ -1,8 +1,15 @@
 __pycache__/
 *.py[cod]
 *.sqlite3
+*.duckdb
+*.duckdb.wal
 data/raw/
+data/warehouse/
+dbt/target/
+dbt/logs/
+dbt/.user.yml
 .venv/
+.venv-dbt/
 node_modules/
 frontend/dist/
 .env

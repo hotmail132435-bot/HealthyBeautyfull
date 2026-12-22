@@ -1,0 +1,51 @@
+version: 2
+
+models:
+  - name: stg_openfda_drug_labels
+    description: "Grain: one row per valid ingested openFDA drug label version (record_key)."
+    columns:
+      - name: record_key
+        tests:
+          - unique
+          - not_null
+      - name: source_id
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["openfda_drug_label"]
+      - name: set_id
+        tests:
+          - not_null
+      - name: version
+        tests:
+          - not_null
+      - name: active_ingredient_section_count
+        tests:
+          - not_null
+      - name: has_openfda_metadata
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+                quote: false
+      - name: has_warnings
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [true, false]
+                quote: false
+      - name: source_url
+        tests:
+          - not_null
+      - name: fetched_at
+        tests:
+          - not_null
+      - name: ingest_date
+        tests:
+          - not_null
+      - name: payload_sha256
+        tests:
+          - not_null
