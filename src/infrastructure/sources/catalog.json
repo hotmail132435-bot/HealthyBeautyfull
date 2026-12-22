@@ -1,0 +1,27 @@
+{
+  "sources": [
+    {
+      "source_id": "openfda_drug_label",
+      "name": "openFDA Drug Product Labeling",
+      "base_url": "https://api.fda.gov/drug/label.json",
+      "terms_url": "https://open.fda.gov/terms/",
+      "terms_summary": "U.S. government open API (FDA Structured Product Labeling submissions). Allowed for research and data pipelines within published rate limits; data must not be relied upon for clinical or medical care decisions.",
+      "rate_limit": {
+        "requests_per_minute": 240,
+        "requests_per_day_unauthenticated": 1000,
+        "requests_per_day_authenticated": 120000,
+        "max_limit_per_request": 1000,
+        "max_skip": 25000
+      },
+      "update_frequency": "weekly",
+      "trust_tier": "tier_1",
+      "decision": "approved",
+      "api_key_env_var": "OPENFDA_API_KEY",
+      "record_id_fields": [
+        "set_id",
+        "version"
+      ],
+      "notes": "Primary record identity uses (set_id, version); SPL id and effective_time (YYYYMMDD) remain in payload."
+    }
+  ]
+}
