@@ -7,7 +7,7 @@ trạng thái draft → active → frozen. Trạng thái module được lưu tr
 ## Stack
 
 - Python 3.13+: API và phục vụ bản build tĩnh, dùng thư viện chuẩn.
-- Node.js 22+: phục vụ frontend khi phát triển và build giao diện, không cần npm package ngoài.
+- Node.js 22+: phục vụ frontend khi phát triển và build giao diện bằng API chuẩn của Node (không có runtime dependency; chỉ dùng `@biomejs/biome` trong `devDependencies` để lint cục bộ).
 - Docker Compose: chạy app cùng volume lưu trạng thái.
 - GitHub Actions: test Python/Node, build và phát hành image lên GitHub Container Registry.
 
@@ -49,7 +49,7 @@ docker compose up --build
 Mở <http://localhost:8080>. Compose lưu trạng thái trong named volume
 `healthbeauty-state`; API health check tại `/api/health`.
 
-## Kiểm thử
+## Kiểm thử và lint
 
 ```powershell
 py -m unittest discover -s tests -v
@@ -57,8 +57,20 @@ npm test
 npm run build
 ```
 
-GitHub Actions chạy các bước trên và build Docker image cho pull request. Push lên
+GitHub Actions chạy test Python/Node, build giao diện và build Docker image cho pull request. Push lên
 nhánh `main` hoặc tag `v*` sẽ phát hành image tới `ghcr.io/<owner>/<repository>`.
+
+Cài đặt và chạy linter cục bộ (dev-only: `ruff` cho Python — `--group` cần `pip >= 25.1`, `@biomejs/biome` cho JS/CSS; chưa bật trên CI):
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install --upgrade pip
+.venv\Scripts\python.exe -m pip install --group dev
+.venv\Scripts\ruff.exe check backend tests
+
+npm ci
+npm run lint
+```
 
 ## Cấu trúc ứng dụng
 

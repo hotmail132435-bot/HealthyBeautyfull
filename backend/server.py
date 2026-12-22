@@ -7,7 +7,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MODULES_FILE = PROJECT_ROOT / "frontend" / "src" / "modules.json"
 DEFAULT_WEB_ROOT = PROJECT_ROOT / "frontend" / "dist"
@@ -126,7 +125,10 @@ def create_server(address=("127.0.0.1", 8000), database_path=None, web_root=None
                 return
             content = file_path.read_bytes()
             content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
-            if content_type.startswith("text/") or content_type in {"application/javascript", "application/json"}:
+            if content_type.startswith("text/") or content_type in {
+                "application/javascript",
+                "application/json",
+            }:
                 content_type += "; charset=utf-8"
             self.send_response(200)
             self.send_header("Content-Type", content_type)

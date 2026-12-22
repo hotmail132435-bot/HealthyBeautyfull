@@ -38,7 +38,7 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; color: var(--text); background: #f5f4ef; background: var(--bg, #f5f4ef); }
+body { margin: 0; color: var(--text); background: var(--bg, #f5f4ef); }
 :root[data-theme="dark"] body { background: #141a19; }
 button, input { font: inherit; }
 button { color: inherit; }
@@ -115,16 +115,6 @@ section { margin-top: 42px; }
 pre { margin: 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); padding: 15px; color: var(--text); font: 11px/1.8 "DM Mono", monospace; }
 .tree-data { color: var(--green); }
 .tree-ai { color: var(--purple); }
-.skill-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.skill-group { padding: 16px; }
-.skill-group h3 { margin: 0 0 12px; font: 500 12px "DM Mono", monospace; }
-.skill-group.data-engineering h3 { color: var(--green); }
-.skill-group.ai-engineering h3 { color: var(--purple); }
-.skill-group.shared h3 { color: var(--amber); }
-.skill-items { display: flex; flex-wrap: wrap; gap: 7px; }
-.skill-pill { cursor: pointer; color: var(--text); }
-.skill-pill:hover { border-color: var(--green); }
-.skill-pill small { margin-left: 4px; color: var(--muted); }
 .reference-grid { display: grid; grid-template-columns: minmax(220px, 290px) 1fr; gap: 14px; align-items: start; }
 .file-list { max-height: 470px; overflow: auto; padding: 9px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .file-group { margin: 10px 7px 5px; color: var(--muted); font: 500 10px "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; }
@@ -137,6 +127,16 @@ pre { margin: 0; overflow-x: auto; border: 1px solid var(--line); border-radius:
 .file-detail dl { margin-bottom: 0; }
 .file-detail dt { margin-top: 15px; color: var(--muted); font: 500 10px "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; }
 .file-detail dd { margin: 4px 0 0; font-size: 13px; }
+.skill-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.skill-group { padding: 16px; }
+.skill-group h3 { margin: 0 0 12px; font: 500 12px "DM Mono", monospace; }
+.skill-group.data-engineering h3 { color: var(--green); }
+.skill-group.ai-engineering h3 { color: var(--purple); }
+.skill-group.shared h3 { color: var(--amber); }
+.skill-items { display: flex; flex-wrap: wrap; gap: 7px; }
+.skill-pill { cursor: pointer; color: var(--text); }
+.skill-pill:hover { border-color: var(--green); }
+.skill-pill small { margin-left: 4px; color: var(--muted); }
 .footer { margin-top: 38px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 
 @media (max-width: 760px) {
@@ -152,5 +152,6 @@ pre { margin: 0; overflow-x: auto; border: 1px solid var(--line); border-radius:
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* biome-ignore lint/complexity/noImportantStyles: override component transitions and scroll behavior for prefers-reduced-motion accessibility */
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }

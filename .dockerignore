@@ -1,5 +1,9 @@
 .git
 .github
+.venv
+.ruff_cache
+.vtl
+node_modules
 **/__pycache__
 **/*.py[cod]
 **/*.sqlite3
