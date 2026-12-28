@@ -1,0 +1,165 @@
+{
+  "input_path": "tests/fixtures/openfda_dbt_sample.jsonl",
+  "dataset_expectations": {
+    "raw_nonempty_lines": 14,
+    "raw_valid_json_lines": 13,
+    "raw_malformed_json_lines": 1,
+    "stg_row_count": 13,
+    "mart_row_count": 11,
+    "reason": "14 non-empty lines in openfda_dbt_sample.jsonl minus 1 truncated JSON object on line 9 leaves 13 valid staging rows; set-dbt-001 (v1, v2) and set-dbt-009 (v2, v10) each collapse to 1 row, leaving 11 distinct set_ids in mart_drug_labels."
+  },
+  "cases": [
+    {
+      "set_id": "set-dbt-001",
+      "reason": "Lines 1-2 contain version '1' (20240115) and version '2' (20250601); mart must select version 2 with label_version_count=2, brand_name='DermaCalm Plus Cream', and 2 substances (HYDROCORTISONE, ALOE VERA).",
+      "expected": {
+        "latest_record_key": "set-dbt-001:2",
+        "latest_version": "2",
+        "latest_version_num": 2,
+        "label_version_count": 2,
+        "effective_date": "2025-06-01",
+        "brand_name": "DermaCalm Plus Cream",
+        "manufacturer_name": "Acme Pharma Labs",
+        "product_type": "HUMAN OTC DRUG",
+        "route": "TOPICAL",
+        "substance_count": 2,
+        "active_ingredient_section_count": 1,
+        "has_openfda_metadata": true,
+        "has_warnings": true
+      }
+    },
+    {
+      "set_id": "set-dbt-003",
+      "reason": "Line 4 has openfda: {} (empty object), 2 active_ingredient sections, and 1 warning; row must be kept with has_openfda_metadata=false, slice defaults 'unknown', and has_warnings=true.",
+      "expected": {
+        "latest_record_key": "set-dbt-003:1",
+        "latest_version": "1",
+        "latest_version_num": 1,
+        "label_version_count": 1,
+        "effective_date": "2024-05-20",
+        "brand_name": null,
+        "manufacturer_name": "unknown",
+        "product_type": "unknown",
+        "route": "unknown",
+        "substance_count": 0,
+        "active_ingredient_section_count": 2,
+        "has_openfda_metadata": false,
+        "has_warnings": true
+      }
+    },
+    {
+      "set_id": "set-dbt-004",
+      "reason": "Line 5 omits both openfda and warnings keys; row must be kept with has_openfda_metadata=false, has_warnings=false, and 'unknown' slices.",
+      "expected": {
+        "latest_record_key": "set-dbt-004:1",
+        "latest_version": "1",
+        "latest_version_num": 1,
+        "label_version_count": 1,
+        "effective_date": "2024-08-12",
+        "brand_name": null,
+        "manufacturer_name": "unknown",
+        "product_type": "unknown",
+        "route": "unknown",
+        "substance_count": 0,
+        "active_ingredient_section_count": 1,
+        "has_openfda_metadata": false,
+        "has_warnings": false
+      }
+    },
+    {
+      "set_id": "set-dbt-005",
+      "reason": "Line 6 includes full openfda metadata (PureCare LLC / HUMAN OTC DRUG / TOPICAL) but omits warnings; has_openfda_metadata=true and has_warnings=false.",
+      "expected": {
+        "latest_record_key": "set-dbt-005:1",
+        "latest_version": "1",
+        "latest_version_num": 1,
+        "label_version_count": 1,
+        "effective_date": "2025-02-01",
+        "brand_name": "MildWash Gentle Cleanser",
+        "manufacturer_name": "PureCare LLC",
+        "product_type": "HUMAN OTC DRUG",
+        "route": "TOPICAL",
+        "substance_count": 1,
+        "active_ingredient_section_count": 1,
+        "has_openfda_metadata": true,
+        "has_warnings": false
+      }
+    },
+    {
+      "set_id": "set-dbt-006",
+      "reason": "Line 7 provides brand_name and product_type in openfda while omitting manufacturer_name and route; has_openfda_metadata=true with missing slices normalized to 'unknown'.",
+      "expected": {
+        "latest_record_key": "set-dbt-006:1",
+        "latest_version": "1",
+        "latest_version_num": 1,
+        "label_version_count": 1,
+        "effective_date": "2025-03-18",
+        "brand_name": "LipRepair Balm",
+        "manufacturer_name": "unknown",
+        "product_type": "HUMAN OTC DRUG",
+        "route": "unknown",
+        "substance_count": 0,
+        "active_ingredient_section_count": 1,
+        "has_openfda_metadata": true,
+        "has_warnings": true
+      }
+    },
+    {
+      "set_id": "set-dbt-007",
+      "reason": "Line 8 has effective_time='2025' (not YYYYMMDD); staging parses effective_date as null without dropping the row, while openfda and warnings remain intact.",
+      "expected": {
+        "latest_record_key": "set-dbt-007:1",
+        "latest_version": "1",
+        "latest_version_num": 1,
+        "label_version_count": 1,
+        "effective_date": null,
+        "brand_name": "YearOnly Date Lotion",
+        "manufacturer_name": "OatLab Inc",
+        "product_type": "HUMAN OTC DRUG",
+        "route": "TOPICAL",
+        "substance_count": 1,
+        "active_ingredient_section_count": 1,
+        "has_openfda_metadata": true,
+        "has_warnings": true
+      }
+    },
+    {
+      "set_id": "set-dbt-009",
+      "reason": "Lines 11-12 contain version '2' and version '10'; integer sorting must pick version 10 over '2' (lexicographic sort would pick '2') with label_version_count=2 and effective_date='2026-01-05'.",
+      "expected": {
+        "latest_record_key": "set-dbt-009:10",
+        "latest_version": "10",
+        "latest_version_num": 10,
+        "label_version_count": 2,
+        "effective_date": "2026-01-05",
+        "brand_name": "RetinGlow Gel v10",
+        "manufacturer_name": "GlowDerm Co",
+        "product_type": "HUMAN OTC DRUG",
+        "route": "TOPICAL",
+        "substance_count": 1,
+        "active_ingredient_section_count": 1,
+        "has_openfda_metadata": true,
+        "has_warnings": true
+      }
+    },
+    {
+      "set_id": "set-dbt-010",
+      "reason": "Line 13 has manufacturer_name=['   '] (whitespace only) and route=['OPHTHALMIC']; blank manufacturer_name must normalize to 'unknown' while route stays 'OPHTHALMIC'.",
+      "expected": {
+        "latest_record_key": "set-dbt-010:1",
+        "latest_version": "1",
+        "latest_version_num": 1,
+        "label_version_count": 1,
+        "effective_date": "2025-09-01",
+        "brand_name": "BlankMfg Drops",
+        "manufacturer_name": "unknown",
+        "product_type": "HUMAN OTC DRUG",
+        "route": "OPHTHALMIC",
+        "substance_count": 1,
+        "active_ingredient_section_count": 1,
+        "has_openfda_metadata": true,
+        "has_warnings": true
+      }
+    }
+  ]
+}

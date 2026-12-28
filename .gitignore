@@ -5,6 +5,7 @@ __pycache__/
 *.duckdb.wal
 data/raw/
 data/warehouse/
+data/evals/
 dbt/target/
 dbt/logs/
 dbt/.user.yml

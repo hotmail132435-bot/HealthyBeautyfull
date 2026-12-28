@@ -12,6 +12,7 @@ node_modules
 **/*.duckdb.wal
 data/raw
 data/warehouse
+data/evals
 dbt/target
 dbt/logs
 dbt/.user.yml
