@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import vm from "node:vm";
 
 const execFileAsync = promisify(execFile);
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -110,4 +111,155 @@ test("dev server serves all referenced frontend assets without 404", async () =>
   } finally {
     child.kill();
   }
+});
+
+function createDomStub() {
+  const nodesByTag = [];
+  function makeElement(tagName = "div") {
+    const element = {
+      tagName: tagName.toUpperCase(),
+      children: [],
+      _className: "",
+      dataset: {},
+      style: {},
+      attributes: {},
+      listeners: {},
+      _text: "",
+      classList: {
+        toggle() {},
+      },
+      get className() {
+        return this._className;
+      },
+      set className(value) {
+        this._className = String(value);
+      },
+      setAttribute(name, value) {
+        this.attributes[name] = String(value);
+      },
+      addEventListener(eventName, handler) {
+        this.listeners[eventName] = handler;
+      },
+      append(...nodes) {
+        for (const node of nodes) {
+          if (typeof node === "string") this._text += node;
+          else this.children.push(node);
+        }
+      },
+      replaceChildren(...nodes) {
+        this.children = [...nodes];
+        this._text = "";
+      },
+      querySelector(selector) {
+        if (selector === ".action") return makeElement("button");
+        if (selector === "i") return this.children.find((child) => child.tagName === "I") || null;
+        return null;
+      },
+      get textContent() {
+        return this._text;
+      },
+      set textContent(value) {
+        this._text = String(value);
+      },
+    };
+    nodesByTag.push(element);
+    return element;
+  }
+
+  const byId = Object.fromEntries(
+    [
+      "lanes",
+      "module-detail",
+      "doc-tree",
+      "skills",
+      "file-list",
+      "file-detail",
+      "notice",
+      "module-count",
+      "skill-count",
+      "active-count",
+      "progress-bar",
+      "search",
+      "theme-toggle",
+    ].map((id) => [id, makeElement("div")]),
+  );
+
+  return {
+    byId,
+    document: {
+      documentElement: { dataset: {} },
+      querySelector(selector) {
+        return byId[selector.slice(1)] || makeElement();
+      },
+      querySelectorAll(selector) {
+        if (selector.startsWith(".")) {
+          const className = selector.slice(1);
+          return nodesByTag.filter((node) => node.className.split(/\s+/).includes(className));
+        }
+        return [];
+      },
+      createElement(tagName) {
+        return makeElement(tagName);
+      },
+      createTextNode(text) {
+        return { textContent: String(text) };
+      },
+    },
+  };
+}
+
+test("Structure Guide updates file details for every clicked item", async () => {
+  const [appCode, modulesJson] = await Promise.all([
+    readFile(path.join(frontendDir, "src/app.js"), "utf8"),
+    readFile(path.join(frontendDir, "src/modules.json"), "utf8"),
+  ]);
+  const modules = JSON.parse(modulesJson);
+  const { byId, document } = createDomStub();
+
+  vm.runInNewContext(appCode, {
+    document,
+    localStorage: { getItem: () => null, setItem: () => {} },
+    fetch: async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => (url === "/src/modules.json" ? modules : { statuses: {} }),
+    }),
+    console,
+    String,
+    Number,
+    Object,
+    Array,
+    Set,
+    JSON,
+    Error,
+  });
+
+  for (let tick = 0; tick < 20 && byId["file-list"].children.length === 0; tick += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  const getFileButtons = () => byId["file-list"].children.filter((node) => node.tagName === "BUTTON");
+  const initialButtons = getFileButtons();
+  assert.equal(initialButtons.length, 15);
+
+  for (const label of initialButtons.map((button) => button.textContent)) {
+    const button = getFileButtons().find((item) => item.textContent === label);
+    assert.ok(button, `Missing Structure Guide button: ${label}`);
+    button.listeners.click();
+    assert.equal(byId["file-detail"].children[0].textContent, label);
+    const pressedLabels = getFileButtons()
+      .filter((item) => item.attributes["aria-pressed"] === "true")
+      .map((item) => item.textContent);
+    assert.deepEqual(pressedLabels, [label]);
+  }
+
+  const moduleM08 = document
+    .querySelectorAll(".module-node")
+    .find((node) => node.dataset.id === "M08");
+  assert.ok(moduleM08, "Expected M08 module node");
+  moduleM08.listeners.click();
+  getFileButtons()
+    .find((item) => item.textContent === "spec.md")
+    .listeners.click();
+  assert.equal(byId["file-detail"].children[1].textContent, "docs/modules/M08-llm-gateway/spec.md");
 });
