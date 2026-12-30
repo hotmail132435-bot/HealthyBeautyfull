@@ -1,5 +1,7 @@
 # HealthBeauty
 
+[![HealthBeauty CI/CD](https://github.com/hotmail132435-bot/HealthyBeautyfull/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/hotmail132435-bot/HealthyBeautyfull/actions/workflows/ci-cd.yml)
+
 HealthBeauty is a medical and skincare data engineering project built around two working components: an end-to-end `openFDA` drug product labeling vertical slice (`src/` ingestion -> `dbt-duckdb` transformations -> `evals/` data quality checks) and a 16-module roadmap tracker (`backend/` + `frontend/`). The data slice ingests public labeling records from the [openFDA Drug Product Labeling API](https://api.fda.gov/drug/label.json) under [openFDA Terms](https://open.fda.gov/terms/) (U.S. FDA open data for research and data pipelines; not for clinical or medical care decisions), stores immutable raw JSONL records with SHA-256 checksums, models them in DuckDB, and verifies reconciliation, completeness, freshness, and golden-set outputs.
 
 ## Architecture
@@ -180,6 +182,18 @@ npm run lint
   - **Offline fixture** (`tests/fixtures/openfda_dbt_sample.jsonl`): `14` non-empty lines -> `13` valid JSON (`1` malformed line skipped with warning) -> `13` staging rows -> `11` mart rows, `8/8` golden-set cases `PASS`, `41` dbt pass / `2` dbt warn.
   - **Live `openFDA` sample** (`data/raw/openfda_drug_label/records.jsonl`, `100` labels ingested `2026-12-22`): `100` JSONL -> `100` staging -> `100` mart (`0` malformed lines, `0` unparsed `effective_date`), `70/100 (70.0%)` missing `openfda` metadata (`WARN`), `18/100 (18.0%)` missing `warnings` (`WARN`), freshness age `0d` when measured on `2026-12-22` (`<= 30d` threshold), `43/43` dbt tests `PASS`.
 
+## CI/CD Pipeline
+
+[.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) runs `validate` and `dbt-evals` in parallel on pull requests, pushes to `main` or `v*` tags, or manual dispatch, then gates `publish` on both jobs passing:
+
+```mermaid
+flowchart LR
+    TRIG["PR / push (main, v*) / dispatch"] --> VAL["validate<br/>ruff, biome lint, stdlib tests (35/38),<br/>npm test & build, docker build"]
+    TRIG --> DBT["dbt-evals<br/>38 tests (incl. DuckDB),<br/>dbt build, evals --fixture --strict"]
+    VAL --> PUB["publish (push to main / v*)<br/>push image to ghcr.io"]
+    DBT --> PUB
+```
+
 ## Key Design Decisions & Trade-Offs
 
 - **Local DuckDB (`dbt-duckdb`) instead of a Dockerized Postgres service:** Zero local server setup and about 2s to build both models on the 100-label sample (measured locally); switching to Postgres later means changing `dbt/profiles.yml`, loading raw records into a table, and rewriting DuckDB-specific SQL (`read_json`, `json_extract_string`, `try_strptime`).
@@ -190,7 +204,7 @@ npm run lint
 ## Limits & Next Steps
 
 - Only the first `openFDA` vertical slice (`M01`–`M06` foundation) and the Project Map app are implemented; `M07` (`orchestration`), `M08`–`M11` (`llm-gateway`, `knowledge-retrieval`, `agents-tools`, `verification-evals`), `M12`–`M14` (`analytics-reasoning`, `serving`, `safety-compliance`), and additional sources (`PubMed`, `MedlinePlus`, `WHO`) remain unimplemented.
-- GitHub Actions (`.github/workflows/ci-cd.yml`) runs Python `unittest` (stdlib), `ruff` (`0.17.8`), `biome lint`, `npm test`, `npm run build`, and `docker build` in `validate`, and runs full DuckDB `unittest`, `dbt build` on the offline fixture, and `evals.data_quality --fixture --strict` in `dbt-evals` without live `openFDA` API calls or secrets.
+- CI runs offline against `tests/fixtures/openfda_dbt_sample.jsonl` in [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) without live `openFDA` API calls or secrets.
 - Next planned milestone: expand data orchestration (`M07`) or add RAG/LLM indexing (`M08`–`M09`) on top of `mart_drug_labels`.
 
 ## Repository Layout
