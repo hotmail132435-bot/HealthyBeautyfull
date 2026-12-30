@@ -7,6 +7,7 @@ RUN node scripts/build.mjs
 FROM python:3.13-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    HOST=0.0.0.0 \
     PORT=8000 \
     HEALTHBEAUTY_DB_PATH=/state/status.sqlite3
 WORKDIR /app

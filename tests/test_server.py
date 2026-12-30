@@ -1,11 +1,17 @@
+import http.client
+import io
 import json
+import os
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
+import backend.server as backend_server
 from backend.server import create_server, get_statuses, load_modules
 
 
@@ -96,6 +102,93 @@ class ServerApiTests(unittest.TestCase):
         modules = load_modules()
         defaults = get_statuses(Path(self.temporary_directory.name) / "state.sqlite3", modules)
         self.assertEqual(sum(value == "active" for value in defaults.values()), 7)
+
+    def test_static_blocks_path_traversal_with_403(self):
+        outside = Path(self.temporary_directory.name) / "secret.txt"
+        outside.write_text("do-not-leak", encoding="utf-8")
+
+        for target in ("/../secret.txt", "/%2e%2e/secret.txt", "/../state.sqlite3"):
+            with self.subTest(target=target):
+                conn = http.client.HTTPConnection(
+                    "127.0.0.1",
+                    self.server.server_port,
+                    timeout=2,
+                )
+                try:
+                    conn.request("GET", target)
+                    response = conn.getresponse()
+                    payload = json.loads(response.read().decode("utf-8"))
+                finally:
+                    conn.close()
+                self.assertEqual(response.status, 403)
+                self.assertEqual(payload, {"error": "Forbidden"})
+
+    def test_put_status_rejects_malformed_and_invalid_payloads_with_400(self):
+        cases = (
+            ("empty", b"", "between 1 and 4096"),
+            ("oversized", b"{" + b" " * 4096, "between 1 and 4096"),
+            ("invalid_utf8", b"\xff\xfe", ""),
+            ("invalid_json", b"{not-json", ""),
+            ("non_object_json", b'["active"]', "string status"),
+            ("non_string_status", b'{"status": 123}', "string status"),
+        )
+        for name, raw_body, expected_fragment in cases:
+            with self.subTest(case=name):
+                conn = http.client.HTTPConnection(
+                    "127.0.0.1",
+                    self.server.server_port,
+                    timeout=2,
+                )
+                try:
+                    conn.request(
+                        "PUT",
+                        "/api/modules/M04/status",
+                        body=raw_body,
+                        headers={"Content-Type": "application/json"},
+                    )
+                    response = conn.getresponse()
+                    payload = json.loads(response.read().decode("utf-8"))
+                finally:
+                    conn.close()
+                self.assertEqual(response.status, 400)
+                if expected_fragment:
+                    self.assertIn(expected_fragment, payload["error"])
+
+    def test_main_defaults_host_to_loopback_and_allows_env_override(self):
+        fake_server = mock.MagicMock()
+        with (
+            mock.patch.dict(os.environ, {}, clear=True),
+            mock.patch.object(backend_server, "create_server", return_value=fake_server) as create,
+            redirect_stdout(io.StringIO()),
+        ):
+            backend_server.main()
+        create.assert_called_once_with(("127.0.0.1", 8000))
+        fake_server.serve_forever.assert_called_once_with()
+        fake_server.server_close.assert_called_once_with()
+
+        fake_empty = mock.MagicMock()
+        with (
+            mock.patch.dict(os.environ, {"HOST": ""}, clear=True),
+            mock.patch.object(
+                backend_server, "create_server", return_value=fake_empty
+            ) as create_empty,
+            redirect_stdout(io.StringIO()),
+        ):
+            backend_server.main()
+        create_empty.assert_called_once_with(("127.0.0.1", 8000))
+
+        fake_override = mock.MagicMock()
+        with (
+            mock.patch.dict(os.environ, {"HOST": "0.0.0.0", "PORT": "8080"}, clear=True),
+            mock.patch.object(
+                backend_server, "create_server", return_value=fake_override
+            ) as create_override,
+            redirect_stdout(io.StringIO()),
+        ):
+            backend_server.main()
+        create_override.assert_called_once_with(("0.0.0.0", 8080))
+        fake_override.serve_forever.assert_called_once_with()
+        fake_override.server_close.assert_called_once_with()
 
 
 if __name__ == "__main__":

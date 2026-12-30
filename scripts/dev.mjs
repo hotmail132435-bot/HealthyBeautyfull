@@ -57,7 +57,9 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, "0.0.0.0", () => {
-  console.log(`HealthBeauty UI: http://localhost:${port}`);
-  console.log(`Proxy API: http://localhost:${apiPort}`);
+const host = process.env.HOST || "127.0.0.1";
+
+server.listen(port, host, () => {
+  console.log(`HealthBeauty UI: http://${host}:${port}`);
+  console.log(`Proxy API: http://127.0.0.1:${apiPort}`);
 });

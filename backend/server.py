@@ -144,7 +144,7 @@ def create_server(address=("127.0.0.1", 8000), database_path=None, web_root=None
 
 
 def main():
-    host = os.environ.get("HOST", "0.0.0.0")
+    host = os.environ.get("HOST") or "127.0.0.1"
     port = int(os.environ.get("PORT", "8000"))
     server = create_server((host, port))
     print(f"HealthBeauty API and UI listening on http://{host}:{port}", flush=True)
