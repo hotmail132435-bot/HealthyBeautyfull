@@ -69,6 +69,7 @@ class DbtRunSummary:
     failed_tests: tuple[str, ...]
     model_errors: tuple[str, ...]
     parse_error: str | None = None
+    not_executed: int = 0
 
 
 @dataclass(frozen=True)
@@ -299,7 +300,7 @@ def summarize_dbt_run_results(run_results_path: Path) -> DbtRunSummary:
     vars_dict = args.get("vars") if isinstance(args.get("vars"), dict) else {}
     vars_raw = vars_dict.get("raw_records_path")
 
-    passed = warned = failed = errored = skipped = total_tests = 0
+    passed = warned = failed = errored = skipped = not_executed = total_tests = 0
     warn_tests: list[str] = []
     failed_tests: list[str] = []
     model_errors: list[str] = []
@@ -325,6 +326,8 @@ def summarize_dbt_run_results(run_results_path: Path) -> DbtRunSummary:
                 failed_tests.append(name)
             elif status == "skipped":
                 skipped += 1
+            else:
+                not_executed += 1
         elif uid.startswith("model.") and status in {"fail", "error"}:
             model_errors.append(name)
 
@@ -343,6 +346,7 @@ def summarize_dbt_run_results(run_results_path: Path) -> DbtRunSummary:
         warn_tests=tuple(warn_tests),
         failed_tests=tuple(failed_tests),
         model_errors=tuple(model_errors),
+        not_executed=not_executed,
     )
 
 
@@ -555,14 +559,19 @@ def _check_golden_set(
     )
 
 
-def _check_dbt_run_results(dbt_summary: DbtRunSummary, raw_path: Path) -> EvalCheck:
+def _check_dbt_run_results(
+    dbt_summary: DbtRunSummary,
+    raw_path: Path,
+    *,
+    strict: bool = False,
+) -> EvalCheck:
     if not dbt_summary.found:
         return EvalCheck(
             check_id="dbt_test_results",
             category="dbt_tests",
-            status="WARN",
+            status="FAIL" if strict else "WARN",
             message="dbt/target/run_results.json not found; run dbt build/test first",
-            details=asdict(dbt_summary),
+            details={**asdict(dbt_summary), "strict": strict},
         )
     if dbt_summary.parse_error is not None:
         return EvalCheck(
@@ -570,7 +579,7 @@ def _check_dbt_run_results(dbt_summary: DbtRunSummary, raw_path: Path) -> EvalCh
             category="dbt_tests",
             status="FAIL",
             message=f"Failed to parse run_results.json: {dbt_summary.parse_error}",
-            details=asdict(dbt_summary),
+            details={**asdict(dbt_summary), "strict": strict},
         )
     if (
         dbt_summary.model_errors
@@ -586,16 +595,37 @@ def _check_dbt_run_results(dbt_summary: DbtRunSummary, raw_path: Path) -> EvalCh
                 f"dbt failures: fail={dbt_summary.failed}, error={dbt_summary.errored}, "
                 f"skipped={dbt_summary.skipped}, model_errors={len(dbt_summary.model_errors)}"
             ),
-            details=asdict(dbt_summary),
+            details={**asdict(dbt_summary), "strict": strict},
         )
 
     expected_var_path = Path(
         dbt_summary.vars_raw_records_path or DEFAULT_FIXTURE_RAW_PATH
     ).resolve()
     raw_mismatch = expected_var_path != raw_path.resolve()
+    executed = (
+        dbt_summary.passed
+        + dbt_summary.warned
+        + dbt_summary.failed
+        + dbt_summary.errored
+        + dbt_summary.skipped
+    )
 
-    if dbt_summary.total_tests == 0:
-        status = "WARN"
+    if dbt_summary.command == "compile" or dbt_summary.not_executed > 0:
+        status = "FAIL" if strict else "WARN"
+        if dbt_summary.command == "compile":
+            message = (
+                "dbt tests not executed: run_results.json is from dbt compile "
+                f"(total={dbt_summary.total_tests}, executed={executed}, "
+                f"not_executed={dbt_summary.not_executed})"
+            )
+        else:
+            message = (
+                f"dbt tests not executed: {dbt_summary.not_executed}/{dbt_summary.total_tests} "
+                f"test(s) did not execute (command={dbt_summary.command or 'unknown'}, "
+                f"pass={dbt_summary.passed}, warn={dbt_summary.warned})"
+            )
+    elif dbt_summary.total_tests == 0:
+        status = "FAIL" if strict else "WARN"
         message = f"No dbt test results recorded (command={dbt_summary.command})"
     elif raw_mismatch:
         status = "WARN"
@@ -620,7 +650,7 @@ def _check_dbt_run_results(dbt_summary: DbtRunSummary, raw_path: Path) -> EvalCh
         category="dbt_tests",
         status=status,
         message=message,
-        details={**asdict(dbt_summary), "raw_path_mismatch": raw_mismatch},
+        details={**asdict(dbt_summary), "raw_path_mismatch": raw_mismatch, "strict": strict},
     )
 
 
@@ -634,6 +664,7 @@ def evaluate_data_quality(
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
     reference_date: date | None = None,
     dataset_label: str | None = None,
+    strict: bool = False,
 ) -> EvalReport:
     """Evaluate JSONL reconciliation, missingness, freshness, golden-set, and dbt results."""
     raw_summary = summarize_jsonl(raw_path)
@@ -670,7 +701,7 @@ def evaluate_data_quality(
     ]
     if golden_set_path is not None:
         checks.append(_check_golden_set(golden_set_path, raw_summary, warehouse_metrics, reader))
-    checks.append(_check_dbt_run_results(dbt_summary, raw_path))
+    checks.append(_check_dbt_run_results(dbt_summary, raw_path, strict=strict))
 
     statuses = {c.status for c in checks}
     if "FAIL" in statuses:
@@ -785,6 +816,14 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional path to save the JSON report.",
     )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help=(
+            "Fail (exit 1) when dbt tests did not execute "
+            "(missing run_results.json, dbt compile, or 0 recorded tests)."
+        ),
+    )
     return parser
 
 
@@ -838,6 +877,7 @@ def main(
             max_age_days=args.max_age_days,
             reference_date=get_today(),
             dataset_label=dataset_label,
+            strict=args.strict,
         )
     except (OSError, ValueError, RuntimeError) as exc:
         err.write(f"{exc}\n")

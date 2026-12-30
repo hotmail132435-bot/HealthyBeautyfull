@@ -579,6 +579,273 @@ class DataQualityEvalsTests(unittest.TestCase):
             self.assertEqual(parsed["overall_status"], "PASS")
             self.assertEqual(parsed["dataset_label"], str(vn_raw))
 
+    def test_dbt_compile_and_unexecuted_tests_warn_by_default_and_fail_under_strict(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp = Path(tmp_dir)
+            raw_path = tmp / "records.jsonl"
+            raw_path.write_text(
+                json.dumps({"identity": {"set_id": "s-1", "version": "1"}}) + "\n",
+                encoding="utf-8",
+            )
+            reader = _FakeWarehouseReader(
+                WarehouseMetrics(
+                    stg_row_count=1,
+                    stg_distinct_set_id_count=1,
+                    mart_row_count=1,
+                    missing_openfda_count=0,
+                    missing_warnings_count=0,
+                    unparsed_effective_date_count=0,
+                    latest_ingest_date=date(2026, 12, 22),
+                )
+            )
+            vars_dict = {"raw_records_path": str(raw_path)}
+
+            rr_compile = _write_run_results(
+                tmp / "rr_compile.json",
+                statuses=[
+                    ("model.healthbeauty.stg_openfda_drug_labels", "success", 0),
+                    ("test.healthbeauty.unique_mart_drug_labels_set_id.1", "success", 0),
+                    ("test.healthbeauty.not_null_mart_drug_labels_set_id.2", "success", 0),
+                ],
+                vars_dict=vars_dict,
+                which="compile",
+            )
+            compile_summary = summarize_dbt_run_results(rr_compile)
+            self.assertEqual(compile_summary.total_tests, 2)
+            self.assertEqual(compile_summary.passed, 0)
+            self.assertEqual(compile_summary.not_executed, 2)
+
+            out_default = io.StringIO()
+            code_default = main(
+                [
+                    "--raw-path",
+                    str(raw_path),
+                    "--db-path",
+                    str(tmp / "unused.duckdb"),
+                    "--run-results",
+                    str(rr_compile),
+                    "--format",
+                    "json",
+                ],
+                stdout=out_default,
+                stderr=io.StringIO(),
+                reader_factory=lambda _: reader,
+                today_fn=lambda: date(2026, 12, 23),
+            )
+            self.assertEqual(code_default, 0)
+            report_default = json.loads(out_default.getvalue())
+            self.assertEqual(report_default["overall_status"], "WARN")
+            check_default = {c["check_id"]: c for c in report_default["checks"]}[
+                "dbt_test_results"
+            ]
+            self.assertEqual(check_default["status"], "WARN")
+            self.assertIn("dbt compile", check_default["message"])
+            self.assertIn("not executed", check_default["message"].lower())
+
+            out_strict = io.StringIO()
+            code_strict = main(
+                [
+                    "--raw-path",
+                    str(raw_path),
+                    "--db-path",
+                    str(tmp / "unused.duckdb"),
+                    "--run-results",
+                    str(rr_compile),
+                    "--strict",
+                    "--format",
+                    "json",
+                ],
+                stdout=out_strict,
+                stderr=io.StringIO(),
+                reader_factory=lambda _: reader,
+                today_fn=lambda: date(2026, 12, 23),
+            )
+            self.assertEqual(code_strict, 1)
+            report_strict = json.loads(out_strict.getvalue())
+            self.assertEqual(report_strict["overall_status"], "FAIL")
+            check_strict = {c["check_id"]: c for c in report_strict["checks"]}[
+                "dbt_test_results"
+            ]
+            self.assertEqual(check_strict["status"], "FAIL")
+
+            missing_rr = tmp / "missing_run_results.json"
+            self.assertEqual(
+                main(
+                    [
+                        "--raw-path",
+                        str(raw_path),
+                        "--db-path",
+                        str(tmp / "unused.duckdb"),
+                        "--run-results",
+                        str(missing_rr),
+                    ],
+                    stdout=io.StringIO(),
+                    stderr=io.StringIO(),
+                    reader_factory=lambda _: reader,
+                    today_fn=lambda: date(2026, 12, 23),
+                ),
+                0,
+            )
+            out_missing_strict = io.StringIO()
+            self.assertEqual(
+                main(
+                    [
+                        "--raw-path",
+                        str(raw_path),
+                        "--db-path",
+                        str(tmp / "unused.duckdb"),
+                        "--run-results",
+                        str(missing_rr),
+                        "--strict",
+                        "--format",
+                        "json",
+                    ],
+                    stdout=out_missing_strict,
+                    stderr=io.StringIO(),
+                    reader_factory=lambda _: reader,
+                    today_fn=lambda: date(2026, 12, 23),
+                ),
+                1,
+            )
+            missing_check = {
+                c["check_id"]: c for c in json.loads(out_missing_strict.getvalue())["checks"]
+            }["dbt_test_results"]
+            self.assertEqual(missing_check["status"], "FAIL")
+
+            rr_zero = _write_run_results(
+                tmp / "rr_zero.json",
+                statuses=[("model.healthbeauty.mart_drug_labels", "success", 0)],
+                vars_dict=vars_dict,
+                which="run",
+            )
+            self.assertEqual(
+                main(
+                    [
+                        "--raw-path",
+                        str(raw_path),
+                        "--db-path",
+                        str(tmp / "unused.duckdb"),
+                        "--run-results",
+                        str(rr_zero),
+                    ],
+                    stdout=io.StringIO(),
+                    stderr=io.StringIO(),
+                    reader_factory=lambda _: reader,
+                    today_fn=lambda: date(2026, 12, 23),
+                ),
+                0,
+            )
+            out_zero_strict = io.StringIO()
+            self.assertEqual(
+                main(
+                    [
+                        "--raw-path",
+                        str(raw_path),
+                        "--db-path",
+                        str(tmp / "unused.duckdb"),
+                        "--run-results",
+                        str(rr_zero),
+                        "--strict",
+                        "--format",
+                        "json",
+                    ],
+                    stdout=out_zero_strict,
+                    stderr=io.StringIO(),
+                    reader_factory=lambda _: reader,
+                    today_fn=lambda: date(2026, 12, 23),
+                ),
+                1,
+            )
+            zero_check = {
+                c["check_id"]: c for c in json.loads(out_zero_strict.getvalue())["checks"]
+            }["dbt_test_results"]
+            self.assertEqual(zero_check["status"], "FAIL")
+
+            rr_partial = _write_run_results(
+                tmp / "rr_partial.json",
+                statuses=[
+                    ("test.healthbeauty.pass_one.1", "pass", 0),
+                    ("test.healthbeauty.not_run.2", "success", 0),
+                ],
+                vars_dict=vars_dict,
+                which="build",
+            )
+            partial_summary = summarize_dbt_run_results(rr_partial)
+            self.assertEqual(partial_summary.passed, 1)
+            self.assertEqual(partial_summary.not_executed, 1)
+            self.assertEqual(
+                main(
+                    [
+                        "--raw-path",
+                        str(raw_path),
+                        "--db-path",
+                        str(tmp / "unused.duckdb"),
+                        "--run-results",
+                        str(rr_partial),
+                    ],
+                    stdout=io.StringIO(),
+                    stderr=io.StringIO(),
+                    reader_factory=lambda _: reader,
+                    today_fn=lambda: date(2026, 12, 23),
+                ),
+                0,
+            )
+            self.assertEqual(
+                main(
+                    [
+                        "--raw-path",
+                        str(raw_path),
+                        "--db-path",
+                        str(tmp / "unused.duckdb"),
+                        "--run-results",
+                        str(rr_partial),
+                        "--strict",
+                    ],
+                    stdout=io.StringIO(),
+                    stderr=io.StringIO(),
+                    reader_factory=lambda _: reader,
+                    today_fn=lambda: date(2026, 12, 23),
+                ),
+                1,
+            )
+
+            rr_warn = _write_run_results(
+                tmp / "rr_warn.json",
+                statuses=[
+                    ("test.healthbeauty.pass_one.1", "pass", 0),
+                    ("test.healthbeauty.warn_malformed_raw_json_lines.2", "warn", 1),
+                ],
+                vars_dict=vars_dict,
+                which="build",
+            )
+            out_warn_strict = io.StringIO()
+            self.assertEqual(
+                main(
+                    [
+                        "--raw-path",
+                        str(raw_path),
+                        "--db-path",
+                        str(tmp / "unused.duckdb"),
+                        "--run-results",
+                        str(rr_warn),
+                        "--strict",
+                        "--format",
+                        "json",
+                    ],
+                    stdout=out_warn_strict,
+                    stderr=io.StringIO(),
+                    reader_factory=lambda _: reader,
+                    today_fn=lambda: date(2026, 12, 23),
+                ),
+                0,
+            )
+            warn_report = json.loads(out_warn_strict.getvalue())
+            self.assertEqual(warn_report["overall_status"], "WARN")
+            self.assertEqual(
+                {c["check_id"]: c for c in warn_report["checks"]}["dbt_test_results"]["status"],
+                "WARN",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
