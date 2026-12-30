@@ -176,7 +176,7 @@ npm run lint
 
 ## Data Quality & Verification Summary
 
-- **Python & Node test suites:** `38` Python tests (`9` stdlib eval tests in `tests/test_evals.py`, `3` DuckDB integration tests in `tests/test_integration_duckdb_evals.py` skipped cleanly when `duckdb` is absent, `26` across governance, ingestion, CLI, and server API) and `5` Node tests (`scripts/data.test.mjs`, `scripts/dev.test.mjs`).
+- **Python & Node test suites:** `42` Python tests (`9` stdlib eval tests in `tests/test_evals.py`, `3` DuckDB integration tests in `tests/test_integration_duckdb_evals.py` skipped cleanly when `duckdb` is absent, `30` across governance, ingestion, CLI, and server API) and `6` Node tests (`scripts/data.test.mjs`, `scripts/dev.test.mjs`).
 - **`dbt` tests:** `43` checks per run (`37` schema tests across `stg_openfda_drug_labels` and `mart_drug_labels` + `6` singular tests checking distinct `set_id` counts, latest version selection, non-blank mart slices, zero leaked `api_key` values in `source_url`, malformed JSON line warnings, and unparsed `effective_time` warnings).
 - **Latest observed `evals.data_quality` measurements:**
   - **Offline fixture** (`tests/fixtures/openfda_dbt_sample.jsonl`): `14` non-empty lines -> `13` valid JSON (`1` malformed line skipped with warning) -> `13` staging rows -> `11` mart rows, `8/8` golden-set cases `PASS`, `41` dbt pass / `2` dbt warn.
@@ -188,8 +188,8 @@ npm run lint
 
 ```mermaid
 flowchart LR
-    TRIG["PR / push (main, v*) / dispatch"] --> VAL["validate<br/>ruff, biome lint, stdlib tests (35/38),<br/>npm test & build, docker build"]
-    TRIG --> DBT["dbt-evals<br/>38 tests (incl. DuckDB),<br/>dbt build, evals --fixture --strict"]
+    TRIG["PR / push (main, v*) / dispatch"] --> VAL["validate<br/>ruff, biome lint, stdlib tests (39/42),<br/>npm test & build, docker build"]
+    TRIG --> DBT["dbt-evals<br/>42 tests (incl. DuckDB),<br/>dbt build, evals --fixture --strict"]
     VAL --> PUB["publish (push to main / v*)<br/>push image to ghcr.io"]
     DBT --> PUB
 ```

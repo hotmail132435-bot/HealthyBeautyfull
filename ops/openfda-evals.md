@@ -39,7 +39,7 @@ Exit codes: `0` on `PASS` or `WARN`; `1` on `FAIL` (reconciliation mismatch, `go
 py -m unittest discover -s tests -v
 ```
 
-- `.venv-dbt` / CI `dbt-evals` job (runs all `38` unit and DuckDB integration tests):
+- `.venv-dbt` / CI `dbt-evals` job (runs all `42` unit and DuckDB integration tests):
 
 ```powershell
 .venv-dbt\Scripts\python.exe -m unittest discover -s tests -v

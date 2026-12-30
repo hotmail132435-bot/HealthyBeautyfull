@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { access, readFile } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import path from "node:path";
 import test from "node:test";
@@ -38,12 +39,16 @@ function getFreePort() {
   });
 }
 
-async function startDevServer(port) {
+async function startDevServer(port, { apiPort = 8000, host } = {}) {
+  const env = { ...process.env, PORT: String(port), API_PORT: String(apiPort) };
+  if (host === undefined) delete env.HOST;
+  else env.HOST = host;
   const child = spawn(process.execPath, [path.join(projectRoot, "scripts/dev.mjs")], {
     cwd: projectRoot,
-    env: { ...process.env, PORT: String(port), API_PORT: "8000" },
+    env,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  let stdout = "";
   await new Promise((resolve, reject) => {
     let stderr = "";
     const timer = setTimeout(() => {
@@ -51,7 +56,8 @@ async function startDevServer(port) {
       reject(new Error(`Timed out waiting for dev server on port ${port}: ${stderr}`));
     }, 5000);
     child.stdout.on("data", (chunk) => {
-      if (chunk.toString("utf8").includes("HealthBeauty UI:")) {
+      stdout += chunk.toString("utf8");
+      if (stdout.includes("Proxy API:")) {
         clearTimeout(timer);
         resolve();
       }
@@ -64,6 +70,7 @@ async function startDevServer(port) {
       reject(new Error(`Dev server exited early with code ${code}: ${stderr}`));
     });
   });
+  child.startupStdout = stdout;
   return child;
 }
 
@@ -113,6 +120,95 @@ test("dev server serves all referenced frontend assets without 404", async () =>
   }
 });
 
+test("dev server proxies /api requests to loopback upstream, handles 502, and respects HOST", async () => {
+  const received = [];
+  const upstream = createHttpServer((req, res) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      received.push({
+        method: req.method,
+        url: req.url,
+        host: req.headers.host,
+        body: Buffer.concat(chunks).toString("utf8"),
+      });
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ ok: true, path: req.url }));
+    });
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  let child;
+  try {
+    const address = upstream.address();
+    const apiPort = typeof address === "object" && address ? address.port : 0;
+
+    const uiPort = await getFreePort();
+    child = await startDevServer(uiPort, { apiPort });
+    assert.match(child.startupStdout, new RegExp(`HealthBeauty UI: http://127\\.0\\.0\\.1:${uiPort}`));
+    assert.match(child.startupStdout, new RegExp(`Proxy API: http://127\\.0\\.0\\.1:${apiPort}`));
+
+    const getResponse = await fetch(`http://127.0.0.1:${uiPort}/api/modules`);
+    assert.equal(getResponse.status, 200);
+    assert.deepEqual(await getResponse.json(), { ok: true, path: "/api/modules" });
+
+    const putResponse = await fetch(`http://127.0.0.1:${uiPort}/api/modules/M04/status`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "active" }),
+    });
+    assert.equal(putResponse.status, 200);
+    assert.deepEqual(await putResponse.json(), { ok: true, path: "/api/modules/M04/status" });
+    assert.deepEqual(received, [
+      { method: "GET", url: "/api/modules", host: `127.0.0.1:${apiPort}`, body: "" },
+      {
+        method: "PUT",
+        url: "/api/modules/M04/status",
+        host: `127.0.0.1:${apiPort}`,
+        body: JSON.stringify({ status: "active" }),
+      },
+    ]);
+
+    await new Promise((resolve) => upstream.close(resolve));
+    const downResponse = await fetch(`http://127.0.0.1:${uiPort}/api/health`);
+    assert.equal(downResponse.status, 502);
+    assert.match(downResponse.headers.get("content-type") || "", /application\/json/);
+    assert.deepEqual(await downResponse.json(), {
+      error: `Python API is not running on port ${apiPort}`,
+    });
+  } finally {
+    if (child) child.kill();
+    if (upstream.listening) {
+      await new Promise((resolve) => upstream.close(resolve));
+    }
+  }
+
+  const emptyHostPort = await getFreePort();
+  const emptyHostChild = await startDevServer(emptyHostPort, { host: "" });
+  try {
+    assert.match(
+      emptyHostChild.startupStdout,
+      new RegExp(`HealthBeauty UI: http://127\\.0\\.0\\.1:${emptyHostPort}`),
+    );
+    const res = await fetch(`http://127.0.0.1:${emptyHostPort}/`);
+    assert.equal(res.status, 200);
+  } finally {
+    emptyHostChild.kill();
+  }
+
+  const overridePort = await getFreePort();
+  const overrideChild = await startDevServer(overridePort, { host: "localhost" });
+  try {
+    assert.match(
+      overrideChild.startupStdout,
+      new RegExp(`HealthBeauty UI: http://localhost:${overridePort}`),
+    );
+    const res = await fetch(`http://localhost:${overridePort}/`);
+    assert.equal(res.status, 200);
+  } finally {
+    overrideChild.kill();
+  }
+});
+
 function createDomStub() {
   const nodesByTag = [];
   function makeElement(tagName = "div") {
@@ -151,7 +247,6 @@ function createDomStub() {
         this._text = "";
       },
       querySelector(selector) {
-        if (selector === ".action") return makeElement("button");
         if (selector === "i") return this.children.find((child) => child.tagName === "I") || null;
         return null;
       },
@@ -258,8 +353,8 @@ test("Structure Guide updates file details for every clicked item", async () => 
     .find((node) => node.dataset.id === "M08");
   assert.ok(moduleM08, "Expected M08 module node");
   moduleM08.listeners.click();
-  getFileButtons()
-    .find((item) => item.textContent === "spec.md")
-    .listeners.click();
+  const specButton = getFileButtons().find((item) => item.textContent === "spec.md");
+  assert.ok(specButton, "Expected spec.md button in Structure Guide");
+  specButton.listeners.click();
   assert.equal(byId["file-detail"].children[1].textContent, "docs/modules/M08-llm-gateway/spec.md");
 });

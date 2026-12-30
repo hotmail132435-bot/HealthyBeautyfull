@@ -656,6 +656,69 @@ class OpenFDAIngestionTests(unittest.TestCase):
         connector.fetch(self.catalog["openfda_drug_label"], spec)
         self.assertEqual(clock.sleeps, [0.25, 0.25, 0.25])
 
+    def test_retry_after_caps_large_values_and_rejects_non_finite_or_negative(self):
+        cases = (
+            ("excessive_numeric", "86400", [60.0]),
+            ("within_cap", "12", [12.0]),
+            ("positive_infinity", "inf", [0.5]),
+            ("negative_infinity", "-inf", [0.5]),
+            ("nan", "nan", [0.5]),
+            ("negative_value", "-5", [0.5]),
+        )
+        for name, header_value, expected_sleeps in cases:
+            with self.subTest(case=name):
+                clock = _FakeClock()
+                attempts = 0
+
+                def transport(request: urllib.request.Request, timeout: float, hdr=header_value):
+                    nonlocal attempts
+                    attempts += 1
+                    if attempts == 1:
+                        raise _make_http_error(request.full_url, 429, {"Retry-After": hdr})
+                    return _FakeHttpResponse(json.dumps({"results": []}).encode("utf-8"))
+
+                client = HttpJsonClient(
+                    timeout_seconds=5.0,
+                    retry_policy=RetryPolicy(max_attempts=2, base_backoff_seconds=0.5),
+                    sleeper=clock.sleep,
+                    transport=transport,
+                )
+                self.assertEqual(
+                    client.get_json("https://api.fda.gov/drug/label.json?limit=1"),
+                    {"results": []},
+                )
+                self.assertEqual(clock.sleeps, expected_sleeps)
+
+        custom_clock = _FakeClock()
+        custom_attempts = 0
+
+        def custom_transport(request: urllib.request.Request, timeout: float):
+            nonlocal custom_attempts
+            custom_attempts += 1
+            if custom_attempts == 1:
+                raise _make_http_error(request.full_url, 429, {"Retry-After": "30"})
+            return _FakeHttpResponse(json.dumps({"results": []}).encode("utf-8"))
+
+        custom_client = HttpJsonClient(
+            timeout_seconds=5.0,
+            retry_policy=RetryPolicy(
+                max_attempts=2,
+                base_backoff_seconds=0.5,
+                max_retry_after_seconds=10.0,
+            ),
+            sleeper=custom_clock.sleep,
+            transport=custom_transport,
+        )
+        self.assertEqual(
+            custom_client.get_json("https://api.fda.gov/drug/label.json?limit=1"),
+            {"results": []},
+        )
+        self.assertEqual(custom_clock.sleeps, [10.0])
+
+        for bad_cap in (-1.0, float("inf"), float("nan")):
+            with self.assertRaises(ValueError):
+                HttpJsonClient(retry_policy=RetryPolicy(max_retry_after_seconds=bad_cap))
+
 
 def _raise_http_error(url: str, code: int):
     raise _make_http_error(url, code)
