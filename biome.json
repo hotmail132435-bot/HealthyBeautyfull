@@ -12,7 +12,8 @@
       "frontend/style.css",
       "scripts/**",
       "!frontend/dist",
-      "!node_modules"
+      "!node_modules",
+      "!**/*.sh"
     ]
   },
   "formatter": {
