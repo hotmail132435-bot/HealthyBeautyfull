@@ -1,67 +1,67 @@
 const TRACKS = {
-  "data-engineering": { label: "Data Engineer", subtitle: "Dữ liệu đi vào kho" },
-  "ai-engineering": { label: "AI Engineer", subtitle: "Tri thức và kiểm chứng" },
-  shared: { label: "Chung", subtitle: "Nền tảng, phân tích, an toàn, vận hành" },
+  "data-engineering": { label: "Data Engineer", subtitle: "Data flows into the warehouse" },
+  "ai-engineering": { label: "AI Engineer", subtitle: "Knowledge retrieval and verification" },
+  shared: { label: "Shared", subtitle: "Foundation, analytics, safety, operations" },
 };
 const STATUS_ORDER = ["draft", "active", "frozen"];
 const STATUS_LABELS = { draft: "Draft", active: "Active", frozen: "Frozen" };
 const META_SKILLS = ["module-doc-writer", "adr-writer"];
 const ROOT_FILES = [
   {
-    group: "Gốc repo",
+    group: "Repo root",
     name: "src/ · backend/",
-    path: "src/ và backend/",
-    summary: "Mã nguồn Python của hệ thống và API.",
-    details: "Tổ chức theo domain, application, infrastructure, interfaces và shared. Quy tắc nghiệp vụ không nên bị lặp lại ở lớp giao diện.",
-    audience: "Lập trình viên",
+    path: "src/ and backend/",
+    summary: "Python source code and API server.",
+    details: "src/ is organized into domain, application, infrastructure, and interfaces layers. Business rules stay out of the UI layer.",
+    audience: "Developers",
   },
   {
-    group: "Gốc repo",
+    group: "Repo root",
     name: "frontend/",
     path: "frontend/",
-    summary: "Giao diện web được build bằng Node.js.",
-    details: "Chứa HTML, CSS, JavaScript và dữ liệu roadmap. Node.js phục vụ chế độ phát triển và tạo bản build tĩnh.",
-    audience: "Frontend developer",
+    summary: "Web UI built with Node.js.",
+    details: "Contains HTML, CSS, JavaScript, and roadmap metadata. Node.js serves dev mode and builds the static dist bundle.",
+    audience: "Frontend developers",
   },
   {
-    group: "Gốc repo",
+    group: "Repo root",
     name: "dbt/",
     path: "dbt/",
-    summary: "Các model biến đổi dữ liệu trong warehouse.",
-    details: "Luồng dự kiến raw → staging → intermediate → marts, kèm test schema và freshness.",
-    audience: "Data Engineer",
+    summary: "Warehouse transformation models.",
+    details: "Follows raw -> staging -> marts with schema and singular tests.",
+    audience: "Data Engineers",
   },
   {
-    group: "Gốc repo",
+    group: "Repo root",
     name: "evals/",
     path: "evals/",
-    summary: "Golden set và điểm số đánh giá.",
-    details: "So sánh phiên bản prompt hoặc model; eval gate có thể chặn merge khi chất lượng giảm.",
-    audience: "AI Engineer, CI",
+    summary: "Golden sets and evaluation checks.",
+    details: "Compares model or data quality outputs against golden sets; eval gates block regressions.",
+    audience: "AI Engineers, CI",
   },
   {
-    group: "Gốc repo",
+    group: "Repo root",
     name: "ops/ · tests/",
-    path: "ops/ và tests/",
-    summary: "Vận hành và kiểm thử.",
-    details: "ops dành cho triển khai và giám sát; tests dành cho unit, integration và kiểm thử giao diện.",
-    audience: "DevOps, lập trình viên",
+    path: "ops/ and tests/",
+    summary: "Operations and test suites.",
+    details: "ops holds runbooks and monitoring; tests holds unit, integration, and UI checks.",
+    audience: "DevOps, developers",
   },
   {
-    group: "Gốc repo",
+    group: "Repo root",
     name: ".github/workflows/",
     path: ".github/workflows/",
-    summary: "Pipeline CI/CD chạy trên GitHub Actions.",
-    details: "Chạy test Python, kiểm tra dữ liệu, build giao diện Node.js và build Docker image.",
-    audience: "Người đóng góp, người vận hành",
+    summary: "CI/CD pipeline on GitHub Actions.",
+    details: "Runs Python tests, roadmap data checks, Node.js frontend build, and Docker image builds.",
+    audience: "Contributors, operators",
   },
   {
-    group: "Cấu trúc chung",
+    group: "Shared structure",
     name: "docs/ · skills/",
-    path: "docs/ và skills/",
-    summary: "Tách tri thức giải thích khỏi quy trình thực hiện.",
-    details: "docs trả lời cái gì và vì sao; skills hướng dẫn làm thế nào. Mỗi module liên kết tới tài liệu và skill liên quan.",
-    audience: "Mọi người",
+    path: "docs/ and skills/",
+    summary: "Separates explanatory docs from execution procedures.",
+    details: "docs explains what and why; skills explains how. Each module links to its own docs and skills.",
+    audience: "Everyone",
   },
 ];
 
@@ -107,7 +107,7 @@ function searchableText(module) {
     module.output,
     ...module.skills,
     TRACKS[module.track].label,
-  ].join(" ").toLocaleLowerCase("vi");
+  ].join(" ").toLocaleLowerCase("en");
 }
 
 function renderLanes() {
@@ -150,8 +150,8 @@ function renderLanes() {
       const bridge = document.createElement("div");
       bridge.className = "bridge";
       bridge.textContent = track === "data-engineering"
-        ? "↓ Hợp đồng dữ liệu DE ↔ AI · docs/01-architecture/data-contracts"
-        : "↓ Kết quả kiểm chứng đi tới phân tích, phục vụ và vận hành";
+        ? "↓ Data contracts DE ↔ AI · docs/01-architecture/data-contracts"
+        : "↓ Verified outputs flow to analytics, serving, and operations";
       lanesElement.append(bridge);
     }
   }
@@ -204,13 +204,13 @@ function renderModuleDetail() {
   id.textContent = module.id;
   const roadmapLabel = document.createElement("p");
   roadmapLabel.className = "detail-label";
-  roadmapLabel.textContent = "Chặng roadmap";
+  roadmapLabel.textContent = "Roadmap stage";
   const roadmap = document.createElement("p");
   roadmap.className = "detail-copy";
   roadmap.textContent = module.roadmap;
   const outputLabel = document.createElement("p");
   outputLabel.className = "detail-label";
-  outputLabel.textContent = "Đầu vào → đầu ra";
+  outputLabel.textContent = "Input -> output";
   const output = document.createElement("p");
   output.className = "detail-copy";
   output.textContent = module.output;
@@ -227,7 +227,7 @@ function renderModuleDetail() {
   const statusRow = document.createElement("div");
   statusRow.className = "status-row";
   const statusText = document.createElement("p");
-  statusText.append("Trạng thái: ");
+  statusText.append("Status: ");
   const statusValue = document.createElement("strong");
   statusValue.textContent = STATUS_LABELS[currentStatus(module)];
   statusText.append(statusValue);
@@ -235,7 +235,7 @@ function renderModuleDetail() {
   button.type = "button";
   button.className = "action";
   button.disabled = !apiReady;
-  button.textContent = apiReady ? "Chuyển trạng thái" : "API chưa kết nối";
+  button.textContent = apiReady ? "Cycle status" : "API disconnected";
   button.addEventListener("click", () => advanceStatus(module));
   statusRow.append(statusText, button);
   detailElement.append(tag, title, id, roadmapLabel, roadmap, outputLabel, output, skillsLabel, skills, statusRow);
@@ -259,7 +259,7 @@ async function advanceStatus(module) {
   const current = currentStatus(module);
   const next = STATUS_ORDER[(STATUS_ORDER.indexOf(current) + 1) % STATUS_ORDER.length];
   button.disabled = true;
-  button.textContent = "Đang lưu…";
+  button.textContent = "Saving...";
   try {
     const response = await fetch(`/api/modules/${module.id}/status`, {
       method: "PUT",
@@ -267,15 +267,15 @@ async function advanceStatus(module) {
       body: JSON.stringify({ status: next }),
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || `Lỗi API (${response.status})`);
+    if (!response.ok) throw new Error(result.error || `API error (${response.status})`);
     statuses = result.statuses;
     clearNotice();
     paintLanes();
     renderModuleDetail();
   } catch (error) {
-    showNotice(`Không lưu được trạng thái: ${error.message}`);
+    showNotice(`Could not save status: ${error.message}`);
     button.disabled = false;
-    button.textContent = "Thử lưu lại";
+    button.textContent = "Retry save";
   }
 }
 
@@ -329,14 +329,14 @@ function renderSkills() {
 function moduleFileItems(module) {
   const title = `Module: ${module.id} · ${module.slug}`;
   return [
-    { group: title, name: "README.md", path: "README.md", summary: "Trang đầu của module.", details: "Ghi mục tiêu, phạm vi, phần ngoài phạm vi, trạng thái và người phụ trách.", audience: "Mọi người" },
-    { group: title, name: "spec.md", path: "spec.md", summary: "Đặc tả nghiệp vụ.", details: "Mô tả yêu cầu, đầu vào/đầu ra và quy tắc. Đây là nguồn chuẩn của luật nghiệp vụ.", audience: "Người xây module" },
-    { group: title, name: "data-contract.md / prompt-contract.md", path: module.track === "ai-engineering" ? "prompt-contract.md" : "data-contract.md", summary: "Hợp đồng vào/ra với module liền kề.", details: module.track === "ai-engineering" ? "Định nghĩa prompt có phiên bản và schema JSON đầu ra." : "Định nghĩa schema, khóa dữ liệu và freshness SLA.", audience: "Module liền kề" },
-    { group: title, name: "decisions.md", path: "decisions.md", summary: "Quyết định của module.", details: "Ghi lựa chọn, phương án đã cân nhắc và lý do. Quyết định lớn chuyển thành ADR cấp kiến trúc.", audience: "Người duyệt" },
-    { group: title, name: "runbook.md", path: "runbook.md", summary: "Sổ tay vận hành.", details: "Hướng dẫn chạy, xử lý lỗi, backfill và rollback.", audience: "Người vận hành" },
-    { group: title, name: "test-plan.md / eval-plan.md", path: module.track === "ai-engineering" ? "eval-plan.md" : "test-plan.md", summary: "Kế hoạch kiểm thử.", details: module.track === "ai-engineering" ? "Golden set, chỉ số đánh giá và ngưỡng chặn merge." : "Unit/integration test, kiểm tra dữ liệu và freshness.", audience: "CI và người duyệt" },
-    { group: title, name: "skills.md", path: "skills.md", summary: "Danh sách skill dùng cho module.", details: `Liên kết tới ${module.skills.join(", ")}; không sao chép luật nghiệp vụ từ spec.md.`, audience: "Agent và người" },
-    { group: title, name: "notes/", path: "notes/", summary: "Tài liệu chuyên biệt của module.", details: `Gồm ${module.docs.join(", ")}.`, audience: "Thành viên module" },
+    { group: title, name: "README.md", path: "README.md", summary: "Module overview page.", details: "Documents goals, in-scope and out-of-scope boundaries, status, and owners.", audience: "Everyone" },
+    { group: title, name: "spec.md", path: "spec.md", summary: "Business specification.", details: "Describes requirements, inputs/outputs, and rules. Source of truth for domain logic.", audience: "Module builders" },
+    { group: title, name: "data-contract.md / prompt-contract.md", path: module.track === "ai-engineering" ? "prompt-contract.md" : "data-contract.md", summary: "Input/output contract with adjacent modules.", details: module.track === "ai-engineering" ? "Defines versioned prompts and output JSON schemas." : "Defines schemas, keys, and freshness SLAs.", audience: "Adjacent modules" },
+    { group: title, name: "decisions.md", path: "decisions.md", summary: "Module decisions.", details: "Records choices, alternatives considered, and rationale. Major choices become architecture ADRs.", audience: "Reviewers" },
+    { group: title, name: "runbook.md", path: "runbook.md", summary: "Operations runbook.", details: "Instructions for running, error handling, backfill, and rollback.", audience: "Operators" },
+    { group: title, name: "test-plan.md / eval-plan.md", path: module.track === "ai-engineering" ? "eval-plan.md" : "test-plan.md", summary: "Verification plan.", details: module.track === "ai-engineering" ? "Golden sets, evaluation metrics, and merge gate thresholds." : "Unit/integration tests, data tests, and freshness checks.", audience: "CI and reviewers" },
+    { group: title, name: "skills.md", path: "skills.md", summary: "Skill list for the module.", details: `Links to ${module.skills.join(", ")}; does not duplicate business rules from spec.md.`, audience: "Agents and humans" },
+    { group: title, name: "notes/", path: "notes/", summary: "Module-specific documentation.", details: `Includes ${module.docs.join(", ")}.`, audience: "Module contributors" },
   ];
 }
 
@@ -347,7 +347,6 @@ function getFileItems() {
 
 function renderFileInfo() {
   const items = getFileItems();
-  if (!items.some((item) => item.key === selectedFileKey)) selectedFileKey = "root:0";
   fileListElement.replaceChildren();
   let currentGroup = "";
   items.forEach((item, index) => {
@@ -383,7 +382,7 @@ function renderFileInfo() {
     ? `docs/modules/${selectedModule().id}-${selectedModule().slug}/${item.path}`
     : item.path;
   const definition = document.createElement("dl");
-  for (const [term, description] of [["Mô tả", item.summary], ["Nội dung", item.details], ["Ai sử dụng", item.audience]]) {
+  for (const [term, description] of [["Summary", item.summary], ["Details", item.details], ["Audience", item.audience]]) {
     const dt = document.createElement("dt");
     dt.textContent = term;
     const dd = document.createElement("dd");
@@ -413,38 +412,38 @@ function setTheme() {
   try {
     localStorage.setItem("healthbeauty-theme", theme);
   } catch (error) {
-    showNotice(`Không lưu được tùy chọn giao diện: ${error.message}`);
+    showNotice(`Could not save theme preference: ${error.message}`);
   }
 }
 
 async function initialize() {
   try {
     const response = await fetch("/src/modules.json");
-    if (!response.ok) throw new Error(`Không tải được dữ liệu module (${response.status})`);
+    if (!response.ok) throw new Error(`Failed to load module data (${response.status})`);
     modules = await response.json();
     $("#module-count").textContent = String(modules.length);
     const skillCount = modules.reduce((count, module) => count + module.skills.length, META_SKILLS.length);
     $("#skill-count").textContent = String(skillCount);
   } catch (error) {
-    showNotice(`Không tải được bản đồ dự án: ${error.message}`);
+    showNotice(`Failed to load project map: ${error.message}`);
     return;
   }
 
   try {
     const response = await fetch("/api/modules");
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || `Lỗi API (${response.status})`);
+    if (!response.ok) throw new Error(result.error || `API error (${response.status})`);
     statuses = result.statuses;
     apiReady = true;
   } catch (error) {
-    showNotice(`API chưa kết nối; trạng thái chỉ hiển thị mặc định và chưa thể lưu. ${error.message}`);
+    showNotice(`API disconnected; showing default statuses without persistence. ${error.message}`);
   }
 
   renderLanes();
   renderSkills();
   renderModuleDetail();
   $("#search").addEventListener("input", (event) => {
-    query = event.target.value.trim().toLocaleLowerCase("vi");
+    query = event.target.value.trim().toLocaleLowerCase("en");
     paintLanes();
   });
   for (const button of document.querySelectorAll(".filter")) {
@@ -458,7 +457,7 @@ try {
   const savedTheme = localStorage.getItem("healthbeauty-theme");
   if (savedTheme === "light" || savedTheme === "dark") document.documentElement.dataset.theme = savedTheme;
 } catch (error) {
-  showNotice(`Không đọc được tùy chọn giao diện: ${error.message}`);
+  showNotice(`Could not read theme preference: ${error.message}`);
 }
 
 initialize();

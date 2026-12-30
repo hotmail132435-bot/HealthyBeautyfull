@@ -1,4 +1,5 @@
 # Skills
 
-Cac thu muc con phan nhom skill theo so do. Cac thu muc Mxx hien la placeholder;
-can bo sung mo ta va implementation skill sau khi chot danh sach ten.
+Subdirectories group roadmap skills by track (`data-engineering/`,
+`ai-engineering/`, `shared/`, `meta/`). Only `meta/` has per-skill directories
+so far (`write-adr/`, `write-docs/`), and both are placeholders.

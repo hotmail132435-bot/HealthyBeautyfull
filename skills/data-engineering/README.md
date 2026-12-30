@@ -1,3 +1,3 @@
-# Data engineering skills
+# Data Engineering Skills
 
-Du kien 7 skill, gan voi cac module M01-M07.
+Planned 7 skills mapped to modules `M01`–`M07`.

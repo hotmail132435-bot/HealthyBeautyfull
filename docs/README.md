@@ -1,7 +1,8 @@
 # Documentation
 
-- `00-overview/`: tam nhin, glossary va nguon tham khao.
-- `01-architecture/`: layers, ADR va contracts.
-- `02-ops/`: quy trinh van hanh.
-- `modules/M00`-`M15/`: tai lieu theo module; so do du kien 8 file moi module,
-  hien tai moi tao khung thu muc.
+Planned layout; only `modules/M01/source-catalog.md` is written so far.
+
+- `00-overview/`: project vision, glossary, and reference sources.
+- `01-architecture/`: system layers, architecture decision records, and data contracts.
+- `02-ops/`: operational procedures.
+- `modules/M00`–`M15/`: per-module documentation (planned 8 files per module).

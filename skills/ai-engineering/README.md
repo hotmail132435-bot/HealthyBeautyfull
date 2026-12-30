@@ -1,4 +1,4 @@
-# AI engineering skills
+# AI Engineering Skills
 
-Du kien 9 skill, phan bo trong cac module M08-M11 va M13. So do chua ghi ten
-tung skill nen cac thu muc module hien la khung cho viec bo sung sau.
+Planned 9 skills across modules `M08`–`M11` and `M13` (skill definitions and
+per-module subdirectories are not tracked in git yet).

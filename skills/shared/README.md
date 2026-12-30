@@ -1,3 +1,3 @@
-# Shared skills
+# Shared Skills
 
-Du kien 4 skill gan voi M00, M12, M14 va M15.
+Planned 4 skills mapped to modules `M00`, `M12`, `M14`, and `M15`.

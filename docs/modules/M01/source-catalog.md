@@ -1,34 +1,34 @@
-# M01 — Danh mục nguồn dữ liệu (`source-catalog`)
+# M01 — Source Governance Catalog (`source-catalog`)
 
-Module M01 quản lý danh sách nguồn được phép nạp vào hệ thống (`src/infrastructure/sources/catalog.json`). Mọi quy trình ingestion ở M02 phải đi qua `require_approved_source()` và bị chặn nếu nguồn chưa tồn tại hoặc không có trạng thái `approved`.
+Module M01 manages the catalog of approved data sources (`src/infrastructure/sources/catalog.json`). Every M02 ingestion run passes through `require_approved_source()` and is blocked if the source is missing or not marked `approved`.
 
-## Quy ước phân hạng và quyết định
+## Tier & Decision Conventions
 
 - **`trust_tier`:**
-  - `tier_1`: nguồn chính thức từ cơ quan quản lý y tế/chính phủ hoặc cơ sở dữ liệu chuẩn hóa quốc tế (FDA, NIH/NLM, WHO).
-  - `tier_2`: tài liệu chuyên môn hoặc nguồn tham khảo thứ cấp đã kiểm chứng.
-  - `tier_3`: nguồn mở chưa thẩm định độ tin cậy (không tự động duyệt).
-- **`decision`:** `approved` (được phép nạp), `pending` (đang rà soát điều khoản), `rejected` (từ chối).
+  - `tier_1`: official health authority, government, or standardized medical database (FDA, NIH/NLM, WHO).
+  - `tier_2`: domain literature or vetted secondary reference sources.
+  - `tier_3`: unvetted open sources (never auto-approved).
+- **`decision`:** `approved` (allowed to ingest), `pending` (under ToS review), `rejected` (blocked).
 
-## Hồ sơ nguồn đã thẩm định
+## Approved Source Profiles
 
 ### `openfda_drug_label` — openFDA Drug Product Labeling
 
-| Thuộc tính | Giá trị |
+| Field | Value |
 |---|---|
 | `source_id` | `openfda_drug_label` |
 | Endpoint URL | `https://api.fda.gov/drug/label.json` |
-| Điều khoản sử dụng (ToS) | `https://open.fda.gov/terms/` |
-| Tóm tắt điều khoản | API mở của chính phủ Hoa Kỳ (dữ liệu Structured Product Labeling từ FDA). Được phép dùng cho nghiên cứu và pipeline dữ liệu trong giới hạn truy cập; không được dùng để ra quyết định lâm sàng hoặc điều trị y tế. |
-| Giới hạn truy cập | `240` requests/phút; `1,000` requests/ngày (không key) hoặc `120,000` requests/ngày (có key qua biến môi trường `OPENFDA_API_KEY`); `limit <= 1000`, `skip <= 25000`. |
-| Tần suất cập nhật | `weekly` (cập nhật hàng tuần từ SPL công khai). |
-| Mức tin cậy (`trust_tier`) | `tier_1` |
-| Quyết định (`decision`) | `approved` |
-| Khóa nhận diện bản ghi | `("set_id", "version")` (`payload_sha256` dùng kiểm tra toàn vẹn nội dung; `id` và `effective_time` giữ nguyên trong JSON thô). |
+| Terms of Use (ToS) | `https://open.fda.gov/terms/` |
+| Terms summary | U.S. government open API (FDA Structured Product Labeling submissions). Allowed for research and data pipelines within published rate limits; data must not be relied upon for clinical or medical care decisions. |
+| Rate limits | `240` requests/min; `1,000` requests/day (unauthenticated) or `120,000` requests/day (with `OPENFDA_API_KEY` env var); `limit <= 1000`, `skip <= 25000`. |
+| Update frequency | `weekly` (public SPL weekly updates). |
+| Trust tier (`trust_tier`) | `tier_1` |
+| Decision (`decision`) | `approved` |
+| Record identity key | `("set_id", "version")` (`payload_sha256` verifies content integrity; `id` and `effective_time` remain in the raw payload). |
 
-## Thêm nguồn mới về sau
+## Adding Future Sources
 
-Khi bổ sung nguồn tiếp theo (`PubMed`, `MedlinePlus`, `WHO`), thêm một mục vào `src/infrastructure/sources/catalog.json` kèm đầy đủ URL HTTPS, tóm tắt ToS, giới hạn truy cập, tần suất cập nhật, khóa nhận diện bản ghi và kiểm tra bằng:
+When adding a new source (`PubMed`, `MedlinePlus`, `WHO`), add an entry in `src/infrastructure/sources/catalog.json` with HTTPS URLs, ToS summary, rate limits, update frequency, and record identity fields, then verify with:
 
 ```powershell
 py -m unittest tests.test_source_governance -v

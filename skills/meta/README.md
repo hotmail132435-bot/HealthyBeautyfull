@@ -1,3 +1,3 @@
-# Meta skills
+# Meta Skills
 
-Hai skill du kien: viet docs va viet ADR.
+Two planned skills: module documentation writing and ADR authoring.

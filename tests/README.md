@@ -1,4 +1,4 @@
 # Tests
 
-Dat unit, integration va end-to-end tests tai day theo convention cua ngon ngu/
-framework se duoc chon.
+Unit, integration, and fixture-based tests for governance, ingestion, CLI,
+server API, and data quality evaluations.

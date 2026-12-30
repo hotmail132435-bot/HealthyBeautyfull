@@ -1,3 +1,3 @@
-# Write ADR skill
+# Write ADR Skill
 
-Placeholder cho huong dan skill viet ADR.
+Placeholder for architecture decision record authoring instructions.

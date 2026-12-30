@@ -26,7 +26,7 @@ function proxyApi(request, response) {
   });
   upstream.on("error", () => {
     response.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify({ error: `Python API chưa chạy tại cổng ${apiPort}` }));
+    response.end(JSON.stringify({ error: `Python API is not running on port ${apiPort}` }));
   });
   request.pipe(upstream);
 }

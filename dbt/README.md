@@ -1,19 +1,19 @@
-# dbt — Chuyển đổi dữ liệu openFDA (M03–M05)
+# dbt — openFDA Data Transformations (M03–M05)
 
-Luôn chuyển đổi dữ liệu theo hướng nguồn JSONL (`data/raw/` hoặc fixture) → `models/staging/` → `models/marts/`.
+Data flows one way: JSONL (`data/raw/` or fixture) -> `models/staging/` -> `models/marts/`.
 
-## Cấu trúc hiện có
+## Structure
 
-- `dbt_project.yml`: cấu hình project `healthbeauty`, biến `raw_records_path` mặc định trỏ tới `tests/fixtures/openfda_dbt_sample.jsonl`.
-- `profiles.yml`: profile `duckdb` đọc đường dẫn DB từ `env_var('DBT_DUCKDB_PATH', 'data/warehouse/healthbeauty.duckdb')` (không bao giờ ghi mật khẩu trực tiếp trong file này).
-- `requirements.txt`: khóa phiên bản `dbt-core==1.12.8` và `dbt-duckdb==1.12.0`.
-- `models/staging/stg_openfda_drug_labels.sql` (`view`): grain **1 bản ghi SPL hợp lệ (`record_key`)**; đọc JSONL chịu lỗi (`ignore_errors=true`), ép kiểu `effective_date`, gắn `has_openfda_metadata` và `has_warnings` mà không làm rơi bản ghi thiếu nhánh `openfda`.
-- `models/marts/mart_drug_labels.sql` (`table`): grain **1 `set_id` nhãn thuốc mới nhất** (`SCD Type 1`, kèm `label_version_count`); chuẩn hóa các cột cắt lát (`manufacturer_name`, `product_type`, `route`) từ `NULL`/rỗng sang `'unknown'`.
-- `tests/`: kiểm tra đếm/khớp `set_id`, chọn phiên bản mới nhất, cột cắt lát không rỗng, không rò rỉ `api_key`, và 2 cảnh báo (`warn`) cho dòng JSON hỏng hoặc `effective_time` chưa parse được thành ngày.
+- `dbt_project.yml`: configures project `healthbeauty` with default `raw_records_path` pointing to `tests/fixtures/openfda_dbt_sample.jsonl`.
+- `profiles.yml`: `duckdb` profile reading the database path from `env_var('DBT_DUCKDB_PATH', 'data/warehouse/healthbeauty.duckdb')` (never store credentials directly in this file).
+- `requirements.txt`: pins `dbt-core==1.12.8` and `dbt-duckdb==1.12.0`.
+- `models/staging/stg_openfda_drug_labels.sql` (`view`): grain is **1 valid SPL record (`record_key`)**; reads JSONL with `ignore_errors=true`, parses `effective_date`, sets `has_openfda_metadata` and `has_warnings` without dropping records that omit `openfda`.
+- `models/marts/mart_drug_labels.sql` (`table`): grain is **1 latest drug label per `set_id`** (`SCD Type 1`, with `label_version_count`); normalizes `NULL`/blank slice columns (`manufacturer_name`, `product_type`, `route`) to `'unknown'`.
+- `tests/`: checks `set_id` count alignment, latest version selection, non-blank mart slices, zero `api_key` values in `source_url`, and two warning tests for malformed JSON lines and unparsed `effective_time` values.
 
-## Cài đặt môi trường `.venv-dbt` (Python 3.13 trên Windows)
+## Setup `.venv-dbt` (Python 3.13 on Windows)
 
-Vì lệnh `py` mặc định của máy đang trỏ Python 3.15 (chưa có hỗ trợ `dbt`), tạo môi trường ảo riêng bằng đường dẫn đầy đủ tới Python 3.13:
+Because the default `py` launcher on Windows may point to Python 3.15 (unsupported by `dbt`), create an isolated Python 3.13 virtual environment:
 
 ```powershell
 & "$env:LOCALAPPDATA\Python\pythoncore-3.13-64\python.exe" -m venv .venv-dbt
@@ -23,22 +23,22 @@ Vì lệnh `py` mặc định của máy đang trỏ Python 3.15 (chưa có hỗ
 .venv-dbt\Scripts\dbt.exe --version
 ```
 
-## Chạy và kiểm thử cục bộ
+## Run & Test Locally
 
-Tạo thư mục lưu DuckDB cục bộ (chỉ cần lần đầu nếu chưa có):
+Create the local DuckDB output directory (first time only):
 
 ```powershell
 New-Item -ItemType Directory -Force -Path data\warehouse | Out-Null
 ```
 
-1. **Chạy offline trên fixture mẫu (`tests/fixtures/openfda_dbt_sample.jsonl`):**
+1. **Run offline against the fixture (`tests/fixtures/openfda_dbt_sample.jsonl`):**
 
 ```powershell
 .venv-dbt\Scripts\dbt.exe debug --project-dir dbt --profiles-dir dbt
 .venv-dbt\Scripts\dbt.exe build --project-dir dbt --profiles-dir dbt
 ```
 
-2. **Chạy trên dữ liệu thật đã lấy từ M02 (`data/raw/openfda_drug_label/records.jsonl`):**
+2. **Run against live ingested data from M02 (`data/raw/openfda_drug_label/records.jsonl`):**
 
 ```powershell
 .venv-dbt\Scripts\dbt.exe build --project-dir dbt --profiles-dir dbt --vars '{"raw_records_path": "data/raw/openfda_drug_label/records.jsonl"}'

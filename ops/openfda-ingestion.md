@@ -1,44 +1,44 @@
-# Vận hành cục bộ — M01–M02 openFDA Drug Label Ingestion
+# Local Operations — M01–M02 openFDA Drug Label Ingestion
 
-Tài liệu này chỉ ghi lệnh chạy cục bộ trên Windows PowerShell cho lát cắt M01–M02 (chưa cấu hình deploy hay lịch chạy tự động).
+This runbook documents local Windows PowerShell commands for the M01–M02 slice (deployment and scheduled orchestration are not configured yet).
 
-## Nguồn dữ liệu và điều khoản sử dụng
+## Data Source & Terms of Use
 
-- **Nguồn dữ liệu:** openFDA — Drug Product Labeling API (`https://api.fda.gov/drug/label.json`), cung cấp bởi U.S. Food and Drug Administration (U.S. FDA).
-- **Trang điều khoản:** `https://open.fda.gov/terms/`
-- **Lưu ý chính thức từ `open.fda.gov`** (nguyên văn từ điều khoản sử dụng):
+- **Data source:** openFDA — Drug Product Labeling API (`https://api.fda.gov/drug/label.json`), provided by the U.S. Food and Drug Administration (U.S. FDA).
+- **Terms URL:** `https://open.fda.gov/terms/`
+- **Official openFDA notice:**
 
 > "Do not rely on openFDA to make decisions regarding medical care. Always speak to your health provider about the risks and benefits of FDA-regulated products."
 
-## Xem hồ sơ nguồn (M01)
+## Inspect Source Governance Catalog (M01)
 
 ```powershell
 py -m src.interfaces.cli sources list
 py -m src.interfaces.cli sources show openfda_drug_label
 ```
 
-## Chạy lấy mẫu raw JSON (M02)
+## Fetch Raw JSONL Records (M02)
 
-Mặc định `--limit 100` (cho phép từ `1` đến `500` bản ghi), lưu vào `data/raw/openfda_drug_label/`:
+Default `--limit 100` (allowed range `1` to `500`), stored under `data/raw/openfda_drug_label/`:
 
 ```powershell
 py -m src.interfaces.cli ingest --source openfda_drug_label
 py -m src.interfaces.cli ingest --source openfda_drug_label --limit 250
 ```
 
-Tùy chọn dùng API key để nâng hạn mức ngày từ `1,000` lên `120,000` requests/ngày (đọc từ biến môi trường, không ghi vào code hay URL lưu trữ):
+Optional API key via environment variable to raise the daily quota from `1,000` to `120,000` requests/day (never saved in code or persisted URLs):
 
 ```powershell
 $env:OPENFDA_API_KEY = "your-openfda-api-key"
 py -m src.interfaces.cli ingest --source openfda_drug_label --limit 100
 ```
 
-Đầu ra lưu tại `data/raw/openfda_drug_label/` (đã được loại trừ trong `.gitignore` và `.dockerignore`):
-- `records.jsonl`: mỗi dòng là 1 bản ghi thô giữ nguyên `payload`, kèm `source_url` (đã lọc `api_key`), `fetched_at`, `identity` (`set_id`, `version`), `payload_sha256`.
-- `index.json`: chỉ mục khóa `(set_id, version)` và mã băm nội dung để chạy lại không tạo bản ghi trùng.
-- `manifests/*.json`: thống kê từng lần chạy (`records_fetched`, `records_written`, `records_skipped_duplicate`).
+Outputs saved in `data/raw/openfda_drug_label/` (excluded in `.gitignore` and `.dockerignore`):
+- `records.jsonl`: one raw record per line preserving `payload`, `source_url` (with `api_key` redacted), `fetched_at`, `identity` (`set_id`, `version`), and `payload_sha256`.
+- `index.json`: `(set_id, version)` identity and content-hash index ensuring idempotent re-runs without duplicate records.
+- `manifests/*.json`: per-run counts (`records_fetched`, `records_written`, `records_skipped_duplicate`).
 
-## Kiểm tra offline và lint
+## Offline Tests & Lint
 
 ```powershell
 py -m unittest discover -s tests -v

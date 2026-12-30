@@ -1,5 +1,6 @@
-# Source code
+# Source Code
 
-Nam lop: `domain` (nghiep vu), `application` (use case), `infrastructure`
-(tich hop va luu tru), `interfaces` (API/UI/CLI), `shared` (thanh phan dung chung).
-Dat ma nguon cua tung lop vao thu muc tuong ung; chua co framework duoc chon.
+Five target layers: `domain` (business rules), `application` (use cases),
+`infrastructure` (external connectors and storage), `interfaces` (CLI/API/UI),
+and `shared` (planned; not created yet). Keep business rules inside `domain`
+rather than duplicating them across `interfaces` or `infrastructure`.

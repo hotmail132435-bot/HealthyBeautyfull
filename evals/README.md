@@ -1,27 +1,27 @@
 # Evaluations (`evals/`)
 
-Kiểm tra chất lượng dữ liệu độc lập bằng Python cho lát cắt `openFDA` (`M02` → `dbt` `M03–M05`), không viết lại các test đã có trong `dbt test`.
+Independent Python data quality checks for the `openFDA` vertical slice (`M02` -> `dbt` `M03–M05`), complementing `dbt test` without duplicating its assertions.
 
-## Phạm vi kiểm tra
+## Check Scope
 
-- **Đối soát JSONL nguồn vs DuckDB:** Đếm số dòng khác rỗng, dòng JSON hợp lệ, dòng JSON hỏng, số `set_id` phân biệt trong JSONL rồi đối chiếu với `stg_openfda_drug_labels` và `mart_drug_labels` (`FAIL` nếu lệch hoặc `mart` rỗng; `WARN` nếu có dòng JSON hỏng).
-- **Tỷ lệ khuyết thiếu & ngày lỗi:** Báo số lượng và tỷ lệ (%) bản ghi thiếu nhánh `openfda`, thiếu `warnings`, hoặc có `effective_time_raw` không parse được sang `effective_date` (`WARN` khi `> 0`).
-- **Độ mới dữ liệu (`freshness`):** Hiển thị `MAX(ingest_date)` từ `mart_drug_labels` và cảnh báo `WARN` (không `FAIL`) nếu quá `30` ngày; tự động tắt khi chạy `--fixture`.
-- **Golden set offline (`golden-set/`):** [openfda_drug_labels_expected.json](golden-set/openfda_drug_labels_expected.json) định nghĩa `8` ca biên và số dòng kỳ vọng (`14` → `13` → `11`) suy diễn bằng tay từ `tests/fixtures/openfda_dbt_sample.jsonl` (`FAIL` nếu sai lệch).
-- **Tổng hợp `dbt test`:** Đọc `dbt/target/run_results.json` để đưa kết quả `pass` / `warn` / `fail` / `error` vào cùng báo cáo (`FAIL` nếu có test/model lỗi).
+- **Raw JSONL vs DuckDB reconciliation:** Counts non-empty lines, valid JSON lines, malformed JSON lines, and distinct `set_id` values in JSONL, then compares them against `stg_openfda_drug_labels` and `mart_drug_labels` (`FAIL` on mismatch or empty mart; `WARN` when malformed JSON lines are skipped).
+- **Missingness & unparsed date rates:** Reports counts and percentages for records missing `openfda` metadata, missing `warnings`, or with unparsed `effective_time_raw` (`WARN` when `> 0`).
+- **Freshness:** Displays `MAX(ingest_date)` from `mart_drug_labels` and raises `WARN` (never `FAIL`) when older than `30` days; disabled automatically with `--fixture`.
+- **Offline golden set (`golden-set/`):** [openfda_drug_labels_expected.json](golden-set/openfda_drug_labels_expected.json) specifies `8` edge cases and expected counts (`14` -> `13` -> `11`) derived manually from `tests/fixtures/openfda_dbt_sample.jsonl` (`FAIL` on any mismatch).
+- **`dbt test` summary:** Reads `dbt/target/run_results.json` to include `pass` / `warn` / `fail` / `error` / `skipped` counts in the same report (`FAIL` if any test fails, errors, or is skipped, or any model fails or errors).
 
-## Chạy nhanh qua `.venv-dbt`
+## Quick Run via `.venv-dbt`
 
-Chạy trên fixture offline (sau `dbt build --project-dir dbt --profiles-dir dbt`):
+Run on the offline fixture (after `dbt build --project-dir dbt --profiles-dir dbt`):
 
 ```powershell
 .venv-dbt\Scripts\python.exe -m evals.data_quality --fixture
 ```
 
-Chạy trên dữ liệu thật trong `data/warehouse/healthbeauty.duckdb` và xuất JSON ra `data/evals/`:
+Run on live warehouse data in `data/warehouse/healthbeauty.duckdb` and write JSON to `data/evals/` (rebuild first with `--vars` pointing to `data/raw/openfda_drug_label/records.jsonl`; a warehouse built from the fixture fails reconciliation):
 
 ```powershell
 .venv-dbt\Scripts\python.exe -m evals.data_quality --format json --out data\evals\openfda_eval.json
 ```
 
-Xem [ops/openfda-evals.md](../ops/openfda-evals.md) để chạy đầy đủ cùng bước `dbt build` / `dbt test`.
+See [ops/openfda-evals.md](../ops/openfda-evals.md) for the full workflow alongside `dbt build` / `dbt test`.

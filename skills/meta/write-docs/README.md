@@ -1,3 +1,3 @@
-# Write docs skill
+# Write Docs Skill
 
-Placeholder cho huong dan skill viet docs.
+Placeholder for module documentation authoring instructions.

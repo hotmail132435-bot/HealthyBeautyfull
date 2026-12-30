@@ -1,4 +1,5 @@
 # Operations
 
-Dat tai lieu va cau hinh van hanh tai day (deploy, monitoring, backup, incident).
-Chua tao cau hinh rieng cho moi truong.
+Local operational runbooks and commands (ingestion, dbt transformations, data
+quality evaluations). Environment-specific deployment configs have not been
+added yet.
