@@ -17,6 +17,7 @@ from src.domain.source_governance import SourceProfile
 from src.infrastructure.http_client import HttpJsonClient, RateLimiter, sanitize_url
 
 logger = logging.getLogger(__name__)
+ALLOWED_OPENFDA_SORTS = frozenset({"effective_time:desc", "effective_time:asc"})
 
 
 def _extract_identity_value(item: Mapping[str, Any], field_name: str) -> str:
@@ -45,6 +46,12 @@ class OpenFDADrugLabelConnector:
 
     def fetch(self, profile: SourceProfile, spec: IngestionSpec) -> FetchBatch:
         """Fetch paginated openFDA drug label records within sample and rate limits."""
+        sort_value: str | None = None
+        if spec.sort is not None:
+            sort_value = spec.sort.strip()
+            if sort_value not in ALLOWED_OPENFDA_SORTS:
+                allowed = ", ".join(sorted(ALLOWED_OPENFDA_SORTS))
+                raise IngestionError(f"Unsupported sort {spec.sort!r}; allowed: {allowed}")
         env = os.environ if self.environ is None else self.environ
         api_key = (
             str(env.get(profile.api_key_env_var, "")).strip() if profile.api_key_env_var else ""
@@ -80,6 +87,8 @@ class OpenFDADrugLabelConnector:
             ]
             if spec.search_query:
                 params.append(("search", spec.search_query))
+            if sort_value is not None:
+                params.append(("sort", sort_value))
             if api_key:
                 params.append(("api_key", api_key))
 

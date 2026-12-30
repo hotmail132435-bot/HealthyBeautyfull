@@ -719,6 +719,91 @@ class OpenFDAIngestionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 HttpJsonClient(retry_policy=RetryPolicy(max_retry_after_seconds=bad_cap))
 
+    def test_openfda_connector_passes_allowed_sort_and_rejects_invalid_sort(self):
+        seen_urls: list[str] = []
+
+        def transport(request: urllib.request.Request, timeout: float):
+            seen_urls.append(request.full_url)
+            return _FakeHttpResponse(json.dumps(self.page1).encode("utf-8"))
+
+        connector = OpenFDADrugLabelConnector(
+            http_client=HttpJsonClient(timeout_seconds=5.0, transport=transport),
+            environ={},
+            now_fn=lambda: datetime(2026, 12, 31, 1, 0, 0, tzinfo=UTC),
+        )
+        profile = self.catalog["openfda_drug_label"]
+
+        connector.fetch(
+            profile,
+            IngestionSpec(source_id="openfda_drug_label", max_records=1, page_size=1),
+        )
+        self.assertNotIn("sort=", seen_urls[-1])
+
+        for sort_value in ("effective_time:desc", "effective_time:asc"):
+            connector.fetch(
+                profile,
+                IngestionSpec(
+                    source_id="openfda_drug_label",
+                    max_records=1,
+                    page_size=1,
+                    sort=sort_value,
+                ),
+            )
+            encoded = sort_value.replace(":", "%3A")
+            self.assertIn(f"sort={encoded}", seen_urls[-1])
+
+        calls_before = len(seen_urls)
+        for bad_sort in ("", "   ", "id:desc", "effective_time:invalid"):
+            with self.subTest(bad_sort=bad_sort), self.assertRaises(IngestionError):
+                connector.fetch(
+                    profile,
+                    IngestionSpec(
+                        source_id="openfda_drug_label",
+                        max_records=1,
+                        page_size=1,
+                        sort=bad_sort,
+                    ),
+                )
+        self.assertEqual(len(seen_urls), calls_before)
+
+    def test_http_client_max_attempts_one_exposes_capped_retry_after_on_error(self):
+        cases = (
+            ("within_cap", 429, {"Retry-After": "45"}, 45.0),
+            ("excessive_cap", 429, {"Retry-After": "86400"}, 60.0),
+            ("missing_header", 503, None, None),
+            ("inf_header", 429, {"Retry-After": "inf"}, None),
+            ("nan_header", 429, {"Retry-After": "nan"}, None),
+            ("negative_header", 429, {"Retry-After": "-5"}, None),
+            ("non_retryable_400", 400, {"Retry-After": "15"}, None),
+        )
+        for name, code, headers, expected_retry_after in cases:
+            with self.subTest(case=name):
+                clock = _FakeClock()
+                attempts = 0
+
+                def transport(
+                    request: urllib.request.Request,
+                    timeout: float,
+                    status_code=code,
+                    hdrs=headers,
+                ):
+                    nonlocal attempts
+                    attempts += 1
+                    raise _make_http_error(request.full_url, status_code, hdrs)
+
+                client = HttpJsonClient(
+                    timeout_seconds=5.0,
+                    retry_policy=RetryPolicy(max_attempts=1, base_backoff_seconds=0.5),
+                    sleeper=clock.sleep,
+                    transport=transport,
+                )
+                with self.assertRaises(HttpClientError) as ctx:
+                    client.get_json("https://api.fda.gov/drug/label.json?limit=1")
+                self.assertEqual(attempts, 1)
+                self.assertEqual(clock.sleeps, [])
+                self.assertEqual(ctx.exception.status_code, code)
+                self.assertEqual(ctx.exception.retry_after_seconds, expected_retry_after)
+
 
 def _raise_http_error(url: str, code: int):
     raise _make_http_error(url, code)

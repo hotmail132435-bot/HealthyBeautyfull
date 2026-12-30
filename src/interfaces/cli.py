@@ -17,7 +17,11 @@ from src.domain.ingestion import (
     SourceConnector,
 )
 from src.domain.source_governance import SourceGovernanceError, require_approved_source
-from src.infrastructure.connectors.openfda import OpenFDADrugLabelConnector
+from src.infrastructure.connectors.openfda import (
+    ALLOWED_OPENFDA_SORTS,
+    OpenFDADrugLabelConnector,
+)
+from src.infrastructure.http_client import HttpJsonClient, RetryPolicy
 from src.infrastructure.source_catalog import (
     get_source_profile,
     list_source_profiles,
@@ -27,10 +31,23 @@ from src.infrastructure.storage.raw_store import JsonlRawRecordStore
 
 ConnectorFactory = Callable[[], SourceConnector]
 StoreFactory = Callable[[Path | None], RawRecordStore]
+MAX_HTTP_ATTEMPTS_LIMIT = 5
+ALLOWED_SORT_VALUES = tuple(sorted(ALLOWED_OPENFDA_SORTS))
 
 DEFAULT_CONNECTORS: dict[str, ConnectorFactory] = {
     "openfda_drug_label": OpenFDADrugLabelConnector,
 }
+
+
+def _build_default_connector(
+    source_id: str,
+    http_max_attempts: int | None,
+) -> SourceConnector:
+    if source_id == "openfda_drug_label" and http_max_attempts is not None:
+        return OpenFDADrugLabelConnector(
+            http_client=HttpJsonClient(retry_policy=RetryPolicy(max_attempts=http_max_attempts))
+        )
+    return DEFAULT_CONNECTORS[source_id]()
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -65,6 +82,17 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Records requested per API page.",
     )
     ingest_parser.add_argument("--search", default=None, help="Optional source search filter.")
+    ingest_parser.add_argument(
+        "--sort",
+        default=None,
+        help=f"Optional sort field ({', '.join(ALLOWED_SORT_VALUES)}).",
+    )
+    ingest_parser.add_argument(
+        "--http-max-attempts",
+        type=int,
+        default=None,
+        help=f"Override HTTP client max attempts (1-{MAX_HTTP_ATTEMPTS_LIMIT}, default 3).",
+    )
     ingest_parser.add_argument("--skip", type=int, default=0, help="Initial record offset.")
     ingest_parser.add_argument(
         "--output-dir",
@@ -114,6 +142,19 @@ def main(
         if args.limit < 1 or args.limit > MAX_SAMPLE_LIMIT:
             err.write(f"--limit must be between 1 and {MAX_SAMPLE_LIMIT}, got {args.limit}\n")
             return 2
+        if args.http_max_attempts is not None and not (
+            1 <= args.http_max_attempts <= MAX_HTTP_ATTEMPTS_LIMIT
+        ):
+            err.write(
+                f"--http-max-attempts must be between 1 and {MAX_HTTP_ATTEMPTS_LIMIT}, "
+                f"got {args.http_max_attempts}\n"
+            )
+            return 2
+        if args.sort is not None and args.sort not in ALLOWED_SORT_VALUES:
+            err.write(
+                f"--sort must be one of: {', '.join(ALLOWED_SORT_VALUES)}; got {args.sort!r}\n"
+            )
+            return 2
 
         profiles = load_source_catalog(args.catalog)
         require_approved_source(profiles, args.source)
@@ -127,11 +168,17 @@ def main(
             page_size=min(args.page_size, args.limit),
             search_query=args.search,
             skip_start=args.skip,
+            sort=args.sort,
+        )
+        connector = (
+            _build_default_connector(args.source, args.http_max_attempts)
+            if connector_factories is None
+            else factories[args.source]()
         )
         report = ingest_source(
             spec,
             profiles,
-            factories[args.source](),
+            connector,
             make_store(args.output_dir),
         )
         _write_json(out, asdict(report))

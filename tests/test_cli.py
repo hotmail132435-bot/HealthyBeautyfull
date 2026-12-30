@@ -2,8 +2,11 @@ import io
 import json
 import tempfile
 import unittest
+import urllib.error
 from datetime import UTC, datetime
+from email.message import Message
 from pathlib import Path
+from unittest import mock
 
 from src.domain.ingestion import (
     FetchBatch,
@@ -13,6 +16,7 @@ from src.domain.ingestion import (
     compute_payload_sha256,
 )
 from src.domain.source_governance import SourceProfile
+from src.infrastructure.http_client import RetryPolicy
 from src.infrastructure.storage.raw_store import JsonlRawRecordStore
 from src.interfaces.cli import main
 
@@ -239,6 +243,131 @@ class CliTests(unittest.TestCase):
             )
             self.assertEqual(code_unreg, 1)
             self.assertIn("No connector registered", err_unreg.getvalue())
+
+    def test_ingest_validates_sort_and_http_max_attempts_while_keeping_m02_defaults(self):
+        self.assertEqual(RetryPolicy().max_attempts, 3)
+        connector = _FixtureConnector(self.fixture_records)
+        factories = {"openfda_drug_label": lambda: connector}
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_default = io.StringIO()
+            code_default = main(
+                [
+                    "ingest",
+                    "--source",
+                    "openfda_drug_label",
+                    "--limit",
+                    "2",
+                    "--output-dir",
+                    tmp_dir,
+                ],
+                stdout=out_default,
+                stderr=io.StringIO(),
+                connector_factories=factories,
+            )
+            self.assertEqual(code_default, 0)
+            self.assertIsNone(connector.seen_specs[-1].sort)
+
+            for sort_value in ("effective_time:desc", "effective_time:asc"):
+                out_sort = io.StringIO()
+                code_sort = main(
+                    [
+                        "ingest",
+                        "--source",
+                        "openfda_drug_label",
+                        "--limit",
+                        "2",
+                        "--sort",
+                        sort_value,
+                        "--output-dir",
+                        tmp_dir,
+                    ],
+                    stdout=out_sort,
+                    stderr=io.StringIO(),
+                    connector_factories=factories,
+                )
+                self.assertEqual(code_sort, 0)
+                self.assertEqual(connector.seen_specs[-1].sort, sort_value)
+
+            seen_count = len(connector.seen_specs)
+            for bad_sort in ("", "   ", "id:desc", "effective_time:invalid"):
+                err_sort = io.StringIO()
+                code_bad_sort = main(
+                    [
+                        "ingest",
+                        "--source",
+                        "openfda_drug_label",
+                        "--sort",
+                        bad_sort,
+                        "--output-dir",
+                        tmp_dir,
+                    ],
+                    stdout=io.StringIO(),
+                    stderr=err_sort,
+                    connector_factories=factories,
+                )
+                self.assertEqual(code_bad_sort, 2)
+                self.assertIn("--sort", err_sort.getvalue())
+
+            for bad_attempts in ("0", "-1", "6"):
+                err_attempts = io.StringIO()
+                code_bad_attempts = main(
+                    [
+                        "ingest",
+                        "--source",
+                        "openfda_drug_label",
+                        "--http-max-attempts",
+                        bad_attempts,
+                        "--output-dir",
+                        tmp_dir,
+                    ],
+                    stdout=io.StringIO(),
+                    stderr=err_attempts,
+                    connector_factories=factories,
+                )
+                self.assertEqual(code_bad_attempts, 2)
+                self.assertIn("--http-max-attempts", err_attempts.getvalue())
+
+            self.assertEqual(len(connector.seen_specs), seen_count)
+
+            for attempts_str, expected_calls in (("1", 1), ("5", 5)):
+                with self.subTest(http_max_attempts=attempts_str):
+                    calls = 0
+
+                    def always_503(request, timeout=None):
+                        nonlocal calls
+                        calls += 1
+                        raise urllib.error.HTTPError(
+                            url=request.full_url,
+                            code=503,
+                            msg="Service Unavailable",
+                            hdrs=Message(),
+                            fp=io.BytesIO(b"{}"),
+                        )
+
+                    err_http = io.StringIO()
+                    with (
+                        mock.patch("urllib.request.urlopen", side_effect=always_503),
+                        mock.patch("time.sleep"),
+                    ):
+                        code_http = main(
+                            [
+                                "ingest",
+                                "--source",
+                                "openfda_drug_label",
+                                "--limit",
+                                "1",
+                                "--http-max-attempts",
+                                attempts_str,
+                                "--output-dir",
+                                tmp_dir,
+                            ],
+                            stdout=io.StringIO(),
+                            stderr=err_http,
+                        )
+                    self.assertEqual(code_http, 1)
+                    self.assertEqual(calls, expected_calls)
+                    self.assertIn("HTTP 503", err_http.getvalue())
 
 
 if __name__ == "__main__":

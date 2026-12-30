@@ -64,16 +64,16 @@ class RetryPolicy:
     retryable_status_codes: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
 
-def _retry_after_seconds(headers: Any, fallback: float, max_seconds: float = 60.0) -> float:
+def _parse_retry_after(headers: Any, max_seconds: float = 60.0) -> float | None:
     raw = headers.get("Retry-After") if headers else None
     if raw is None:
-        return fallback
+        return None
     try:
         seconds = float(str(raw).strip())
     except ValueError:
-        return fallback
+        return None
     if not math.isfinite(seconds) or seconds < 0:
-        return fallback
+        return None
     return min(seconds, max_seconds)
 
 
@@ -139,21 +139,28 @@ class HttpJsonClient:
                 return decoded
             except urllib.error.HTTPError as error:
                 status = error.code
-                retry_after = _retry_after_seconds(
-                    error.headers,
-                    self.retry_policy.base_backoff_seconds * (2 ** (attempt - 1)),
-                    max_seconds=self.retry_policy.max_retry_after_seconds,
+                retryable = status in self.retry_policy.retryable_status_codes
+                parsed_retry_after = (
+                    _parse_retry_after(
+                        error.headers,
+                        max_seconds=self.retry_policy.max_retry_after_seconds,
+                    )
+                    if retryable
+                    else None
+                )
+                retry_after = (
+                    self.retry_policy.base_backoff_seconds * (2 ** (attempt - 1))
+                    if parsed_retry_after is None
+                    else parsed_retry_after
                 )
                 error.close()
-                if (
-                    status in self.retry_policy.retryable_status_codes
-                    and attempt < self.retry_policy.max_attempts
-                ):
+                if retryable and attempt < self.retry_policy.max_attempts:
                     self.sleeper(retry_after)
                     continue
                 raise HttpClientError(
                     f"HTTP {status} for {safe_url}",
                     status_code=status,
+                    retry_after_seconds=parsed_retry_after,
                 ) from error
             except (
                 urllib.error.URLError,
