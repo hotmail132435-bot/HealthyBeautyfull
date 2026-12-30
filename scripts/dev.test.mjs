@@ -137,12 +137,13 @@ test("dev server proxies /api requests to loopback upstream, handles 502, and re
     });
   });
   await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
-  const address = upstream.address();
-  const apiPort = typeof address === "object" && address ? address.port : 0;
-
-  const uiPort = await getFreePort();
-  const child = await startDevServer(uiPort, { apiPort });
+  let child;
   try {
+    const address = upstream.address();
+    const apiPort = typeof address === "object" && address ? address.port : 0;
+
+    const uiPort = await getFreePort();
+    child = await startDevServer(uiPort, { apiPort });
     assert.match(child.startupStdout, new RegExp(`HealthBeauty UI: http://127\\.0\\.0\\.1:${uiPort}`));
     assert.match(child.startupStdout, new RegExp(`Proxy API: http://127\\.0\\.0\\.1:${apiPort}`));
 
@@ -156,6 +157,7 @@ test("dev server proxies /api requests to loopback upstream, handles 502, and re
       body: JSON.stringify({ status: "active" }),
     });
     assert.equal(putResponse.status, 200);
+    assert.deepEqual(await putResponse.json(), { ok: true, path: "/api/modules/M04/status" });
     assert.deepEqual(received, [
       { method: "GET", url: "/api/modules", host: `127.0.0.1:${apiPort}`, body: "" },
       {
@@ -174,7 +176,7 @@ test("dev server proxies /api requests to loopback upstream, handles 502, and re
       error: `Python API is not running on port ${apiPort}`,
     });
   } finally {
-    child.kill();
+    if (child) child.kill();
     if (upstream.listening) {
       await new Promise((resolve) => upstream.close(resolve));
     }
