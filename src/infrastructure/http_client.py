@@ -1,5 +1,6 @@
 import http.client
 import json
+import math
 import time
 import urllib.error
 import urllib.request
@@ -59,17 +60,21 @@ class RateLimiter:
 class RetryPolicy:
     max_attempts: int = 3
     base_backoff_seconds: float = 0.5
+    max_retry_after_seconds: float = 60.0
     retryable_status_codes: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
 
-def _retry_after_seconds(headers: Any, fallback: float) -> float:
+def _retry_after_seconds(headers: Any, fallback: float, max_seconds: float = 60.0) -> float:
     raw = headers.get("Retry-After") if headers else None
     if raw is None:
         return fallback
     try:
-        return max(0.0, float(str(raw).strip()))
+        seconds = float(str(raw).strip())
     except ValueError:
         return fallback
+    if not math.isfinite(seconds) or seconds < 0:
+        return fallback
+    return min(seconds, max_seconds)
 
 
 class HttpJsonClient:
@@ -88,6 +93,13 @@ class HttpJsonClient:
         policy = retry_policy or RetryPolicy()
         if policy.max_attempts < 1:
             raise ValueError("retry_policy.max_attempts must be at least 1")
+        if (
+            not math.isfinite(policy.max_retry_after_seconds)
+            or policy.max_retry_after_seconds < 0
+        ):
+            raise ValueError(
+                "retry_policy.max_retry_after_seconds must be non-negative and finite"
+            )
         self.timeout_seconds = float(timeout_seconds)
         self.retry_policy = policy
         self.sleeper = sleeper
@@ -130,6 +142,7 @@ class HttpJsonClient:
                 retry_after = _retry_after_seconds(
                     error.headers,
                     self.retry_policy.base_backoff_seconds * (2 ** (attempt - 1)),
+                    max_seconds=self.retry_policy.max_retry_after_seconds,
                 )
                 error.close()
                 if (
