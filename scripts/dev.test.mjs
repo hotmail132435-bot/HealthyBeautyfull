@@ -245,7 +245,6 @@ function createDomStub() {
         this._text = "";
       },
       querySelector(selector) {
-        if (selector === ".action") return makeElement("button");
         if (selector === "i") return this.children.find((child) => child.tagName === "I") || null;
         return null;
       },
@@ -352,8 +351,8 @@ test("Structure Guide updates file details for every clicked item", async () => 
     .find((node) => node.dataset.id === "M08");
   assert.ok(moduleM08, "Expected M08 module node");
   moduleM08.listeners.click();
-  getFileButtons()
-    .find((item) => item.textContent === "spec.md")
-    .listeners.click();
+  const specButton = getFileButtons().find((item) => item.textContent === "spec.md");
+  assert.ok(specButton, "Expected spec.md button in Structure Guide");
+  specButton.listeners.click();
   assert.equal(byId["file-detail"].children[1].textContent, "docs/modules/M08-llm-gateway/spec.md");
 });

@@ -6,6 +6,7 @@
   background: #f5f4ef;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  --bg: #f5f4ef;
   --surface: #fff;
   --surface-soft: #f0f1ec;
   --text: #202725;
@@ -23,6 +24,7 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   background: #141a19;
+  --bg: #141a19;
   --surface: #1d2523;
   --surface-soft: #252e2b;
   --text: #e8eeeb;
@@ -152,6 +154,6 @@ pre { margin: 0; overflow-x: auto; border: 1px solid var(--line); border-radius:
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* biome-ignore lint/complexity/noImportantStyles: override component transitions and scroll behavior for prefers-reduced-motion accessibility */
-  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+  /* biome-ignore lint/complexity/noImportantStyles: override component animations, transitions, and scroll behavior for prefers-reduced-motion accessibility */
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
