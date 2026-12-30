@@ -124,6 +124,7 @@ Each `dbt build` overwrites the same DuckDB file and `dbt/target/run_results.jso
 
 ```powershell
 .venv-dbt\Scripts\python.exe -m evals.data_quality --fixture
+.venv-dbt\Scripts\python.exe -m evals.data_quality --fixture --strict
 ```
 
 Then rebuild from the `records.jsonl` ingested in step 2 and check it:
@@ -133,7 +134,7 @@ Then rebuild from the `records.jsonl` ingested in step 2 and check it:
 .venv-dbt\Scripts\python.exe -m evals.data_quality --format json --out data\evals\openfda_eval.json
 ```
 
-Expected exit code is `0` for `PASS` or `WARN` (e.g. non-zero missing metadata rates or the intentional malformed fixture line) and `1` for `FAIL` (count mismatch, golden-set mismatch, failed/errored/skipped dbt tests, or DuckDB read errors). See [ops/openfda-evals.md](ops/openfda-evals.md).
+Expected exit code is `0` for `PASS` or `WARN` (e.g. non-zero missing metadata rates or the intentional malformed fixture line) and `1` for `FAIL` (count mismatch, golden-set mismatch, failed/errored/skipped dbt tests, DuckDB read errors, or unexecuted dbt tests when `--strict` is passed). Under `--strict`, intentional fixture warnings and missingness thresholds remain `WARN` (exit `0`), while missing `run_results.json`, `dbt compile`, partial unexecuted test nodes, or `0` recorded tests return `FAIL` (exit `1`). See [ops/openfda-evals.md](ops/openfda-evals.md).
 
 ### 5. Run the Project Map Web App (`backend/` + `frontend/`)
 
@@ -173,7 +174,7 @@ npm run lint
 
 ## Data Quality & Verification Summary
 
-- **Python & Node test suites:** `37` Python tests (`8` stdlib eval tests in `tests/test_evals.py`, `3` DuckDB integration tests in `tests/test_integration_duckdb_evals.py` skipped cleanly when `duckdb` is absent, `26` across governance, ingestion, CLI, and server API) and `5` Node tests (`scripts/data.test.mjs`, `scripts/dev.test.mjs`).
+- **Python & Node test suites:** `38` Python tests (`9` stdlib eval tests in `tests/test_evals.py`, `3` DuckDB integration tests in `tests/test_integration_duckdb_evals.py` skipped cleanly when `duckdb` is absent, `26` across governance, ingestion, CLI, and server API) and `5` Node tests (`scripts/data.test.mjs`, `scripts/dev.test.mjs`).
 - **`dbt` tests:** `43` checks per run (`37` schema tests across `stg_openfda_drug_labels` and `mart_drug_labels` + `6` singular tests checking distinct `set_id` counts, latest version selection, non-blank mart slices, zero leaked `api_key` values in `source_url`, malformed JSON line warnings, and unparsed `effective_time` warnings).
 - **Latest observed `evals.data_quality` measurements:**
   - **Offline fixture** (`tests/fixtures/openfda_dbt_sample.jsonl`): `14` non-empty lines -> `13` valid JSON (`1` malformed line skipped with warning) -> `13` staging rows -> `11` mart rows, `8/8` golden-set cases `PASS`, `41` dbt pass / `2` dbt warn.
@@ -184,13 +185,13 @@ npm run lint
 - **Local DuckDB (`dbt-duckdb`) instead of a Dockerized Postgres service:** Zero local server setup and about 2s to build both models on the 100-label sample (measured locally); switching to Postgres later means changing `dbt/profiles.yml`, loading raw records into a table, and rewriting DuckDB-specific SQL (`read_json`, `json_extract_string`, `try_strptime`).
 - **`payload JSON` + `ignore_errors=true` in staging instead of inferred structs:** Prevents schema-inference failures when `openfda: {}` is empty and avoids pipeline crashes on corrupted JSONL lines, while pairing with a dbt `warn` test and Python JSONL reconciliation so skipped lines stay visible.
 - **SCD Type 1 mart (`mart_drug_labels`) instead of a Type 2 history table:** Keeps `1` row per `set_id` with `label_version_count` for fast downstream lookup and evals, while raw JSONL and `stg_openfda_drug_labels` retain all historical versions.
-- **Isolated `.venv-dbt` alongside standard Python tests:** Allows CI (`ubuntu-latest`, Python `3.13`) to run stdlib tests (`python -m unittest discover -s tests -v`) without installing DuckDB/dbt, while `.venv-dbt` runs full SQL integration tests locally.
+- **Isolated `.venv-dbt` alongside standard Python tests:** Keeps the core Python suite dependency-free so the CI `validate` job runs stdlib tests without DuckDB, while the CI `dbt-evals` job (and `.venv-dbt` locally) installs `dbt/requirements.txt` to run DuckDB SQL integration tests, `dbt build`, and `evals.data_quality --fixture --strict`.
 
 ## Limits & Next Steps
 
 - Only the first `openFDA` vertical slice (`M01`–`M06` foundation) and the Project Map app are implemented; `M07` (`orchestration`), `M08`–`M11` (`llm-gateway`, `knowledge-retrieval`, `agents-tools`, `verification-evals`), `M12`–`M14` (`analytics-reasoning`, `serving`, `safety-compliance`), and additional sources (`PubMed`, `MedlinePlus`, `WHO`) remain unimplemented.
-- GitHub Actions (`.github/workflows/ci-cd.yml`) runs Python `unittest`, `npm test`, `npm run build`, and `docker build`; `ruff`, `biome lint`, `dbt build`, and `evals.data_quality` are currently run locally.
-- Next planned milestone: expand data orchestration (`M07`) or add RAG/LLM indexing (`M08`–`M09`) on top of `mart_drug_labels`, and wire linters into CI.
+- GitHub Actions (`.github/workflows/ci-cd.yml`) runs Python `unittest` (stdlib), `ruff` (`0.17.8`), `biome lint`, `npm test`, `npm run build`, and `docker build` in `validate`, and runs full DuckDB `unittest`, `dbt build` on the offline fixture, and `evals.data_quality --fixture --strict` in `dbt-evals` without live `openFDA` API calls or secrets.
+- Next planned milestone: expand data orchestration (`M07`) or add RAG/LLM indexing (`M08`–`M09`) on top of `mart_drug_labels`.
 
 ## Repository Layout
 
