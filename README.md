@@ -152,6 +152,14 @@ npm run dev
 - Built static UI + API: `http://localhost:8000` (health check at `/api/health`)
 - Docker Compose: `docker compose up --build` -> `http://localhost:8080` (stores SQLite state in volume `healthbeauty-state`)
 
+Roadmap module statuses in [modules.json](frontend/src/modules.json):
+
+| Status | Definition | Modules |
+|---|---|---|
+| `draft` | No code implemented yet | `M07`–`M15` (`9`) |
+| `active` | Runnable code with tests; under active development | `M00`–`M06` (`7`) |
+| `frozen` | Complete and locked | — (`0`) |
+
 ### 6. Run Tests & Linters
 
 ```powershell
@@ -165,7 +173,7 @@ npm run lint
 
 ## Data Quality & Verification Summary
 
-- **Python & Node test suites:** `37` Python tests (`8` stdlib eval tests in `tests/test_evals.py`, `3` DuckDB integration tests in `tests/test_integration_duckdb_evals.py` skipped cleanly when `duckdb` is absent, `26` across governance, ingestion, CLI, and server API) and `4` Node tests (`scripts/data.test.mjs`, `scripts/dev.test.mjs`).
+- **Python & Node test suites:** `37` Python tests (`8` stdlib eval tests in `tests/test_evals.py`, `3` DuckDB integration tests in `tests/test_integration_duckdb_evals.py` skipped cleanly when `duckdb` is absent, `26` across governance, ingestion, CLI, and server API) and `5` Node tests (`scripts/data.test.mjs`, `scripts/dev.test.mjs`).
 - **`dbt` tests:** `43` checks per run (`37` schema tests across `stg_openfda_drug_labels` and `mart_drug_labels` + `6` singular tests checking distinct `set_id` counts, latest version selection, non-blank mart slices, zero leaked `api_key` values in `source_url`, malformed JSON line warnings, and unparsed `effective_time` warnings).
 - **Latest observed `evals.data_quality` measurements:**
   - **Offline fixture** (`tests/fixtures/openfda_dbt_sample.jsonl`): `14` non-empty lines -> `13` valid JSON (`1` malformed line skipped with warning) -> `13` staging rows -> `11` mart rows, `8/8` golden-set cases `PASS`, `41` dbt pass / `2` dbt warn.
