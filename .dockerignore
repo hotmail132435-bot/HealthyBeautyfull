@@ -13,6 +13,7 @@ node_modules
 data/raw
 data/warehouse
 data/evals
+data/ops
 dbt/target
 dbt/logs
 dbt/.user.yml
