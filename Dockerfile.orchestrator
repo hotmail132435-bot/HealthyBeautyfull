@@ -1,0 +1,43 @@
+# Official release: https://github.com/aptible/supercronic/releases/tag/v0.2.52
+FROM python:3.13-slim AS supercronic-fetch
+ARG TARGETARCH
+ARG SUPERCRONIC_VERSION=v0.2.52
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && case "${TARGETARCH}" in \
+         amd64) SUPERCRONIC_SHA256="e618162b8c48b42027460defcfebf68349011c99c65e263a9965623a035be48f" ;; \
+         arm64) SUPERCRONIC_SHA256="24b5a952bd025cb4d49f900b9c68e3d7c525e155296b08457cb9bc6514be2a1d" ;; \
+         *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+       esac \
+    && SUPERCRONIC_BIN="supercronic-linux-${TARGETARCH}" \
+    && curl -fsSL "https://github.com/aptible/supercronic/releases/download/${SUPERCRONIC_VERSION}/${SUPERCRONIC_BIN}" \
+         -o /usr/local/bin/supercronic \
+    && echo "${SUPERCRONIC_SHA256}  /usr/local/bin/supercronic" | sha256sum -c - \
+    && chmod 0755 /usr/local/bin/supercronic
+
+FROM python:3.13-slim AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    TZ=Asia/Ho_Chi_Minh
+WORKDIR /app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tzdata \
+    && rm -rf /var/lib/apt/lists/*
+COPY dbt/requirements.txt ./dbt/requirements.txt
+RUN pip install --no-cache-dir -r dbt/requirements.txt
+COPY --from=supercronic-fetch /usr/local/bin/supercronic /usr/local/bin/supercronic
+COPY src ./src
+COPY dbt ./dbt
+COPY evals ./evals
+COPY tests/fixtures ./tests/fixtures
+COPY scripts/orchestrator-entrypoint.sh /tmp/orchestrator-entrypoint.sh
+RUN tr -d '\r' < /tmp/orchestrator-entrypoint.sh > /usr/local/bin/orchestrator-entrypoint.sh \
+    && rm -f /tmp/orchestrator-entrypoint.sh \
+    && chmod 0755 /usr/local/bin/orchestrator-entrypoint.sh \
+    && useradd --system --uid 10001 --create-home app \
+    && mkdir -p /app/data/raw /app/data/warehouse /app/data/ops /app/dbt/target /app/dbt/logs \
+    && chown -R app:app /app/data /app/dbt
+USER app
+ENTRYPOINT ["/usr/local/bin/orchestrator-entrypoint.sh"]
+CMD ["cron"]

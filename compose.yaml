@@ -11,5 +11,29 @@ services:
       - healthbeauty-state:/state
     restart: unless-stopped
 
+  orchestrator:
+    profiles: ["pipeline"]
+    build:
+      context: .
+      dockerfile: Dockerfile.orchestrator
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      DBT_DUCKDB_PATH: /app/data/warehouse/healthbeauty.duckdb
+      ORCH_RAW_ROOT: /app/data/raw
+      ORCH_OPS_DIR: /app/data/ops
+      ORCH_LOCK_PATH: /app/data/warehouse/.orchestrator.lock
+    volumes:
+      - healthbeauty-raw:/app/data/raw
+      - healthbeauty-warehouse:/app/data/warehouse
+      - healthbeauty-dbt-target:/app/dbt/target
+      - ./data/ops:/app/data/ops
+    restart: unless-stopped
+
 volumes:
   healthbeauty-state:
+  healthbeauty-raw:
+  healthbeauty-warehouse:
+  healthbeauty-dbt-target:
