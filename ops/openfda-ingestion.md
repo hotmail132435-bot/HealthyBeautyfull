@@ -1,6 +1,6 @@
 # Local Operations — M01–M02 openFDA Drug Label Ingestion
 
-This runbook documents local Windows PowerShell commands for the M01–M02 slice (deployment and scheduled orchestration are not configured yet).
+This runbook documents local Windows PowerShell commands for the `M01`–`M02` slice. For scheduled weekly Docker orchestration (`M07`), see [openfda-orchestration.md](openfda-orchestration.md).
 
 ## Data Source & Terms of Use
 
@@ -19,11 +19,11 @@ py -m src.interfaces.cli sources show openfda_drug_label
 
 ## Fetch Raw JSONL Records (M02)
 
-Default `--limit 100` (allowed range `1` to `500`), stored under `data/raw/openfda_drug_label/`:
+Default `--limit 100` (allowed range `1` to `500`), stored under `data/raw/openfda_drug_label/`. Optional `--sort` (`effective_time:desc`, `effective_time:asc`) and `--http-max-attempts` (`1`–`5`, default `3`) control API sort order and HTTP retries:
 
 ```powershell
 py -m src.interfaces.cli ingest --source openfda_drug_label
-py -m src.interfaces.cli ingest --source openfda_drug_label --limit 250
+py -m src.interfaces.cli ingest --source openfda_drug_label --limit 250 --sort effective_time:desc
 ```
 
 Optional API key via environment variable to raise the daily quota from `1,000` to `120,000` requests/day (never saved in code or persisted URLs):
