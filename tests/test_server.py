@@ -62,16 +62,17 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(result["modules"]), 16)
         self.assertEqual(result["statuses"]["M00"], "active")
-        self.assertEqual(result["statuses"]["M07"], "draft")
+        self.assertEqual(result["statuses"]["M07"], "active")
+        self.assertEqual(result["statuses"]["M08"], "draft")
 
     def test_status_update_is_saved_and_returned(self):
         status, result = self.request(
-            "/api/modules/M07/status",
+            "/api/modules/M08/status",
             method="PUT",
             payload={"status": "active"},
         )
         self.assertEqual(status, 200)
-        self.assertEqual(result["statuses"]["M07"], "active")
+        self.assertEqual(result["statuses"]["M08"], "active")
 
     def test_invalid_module_and_status_are_rejected(self):
         status, result = self.request(
@@ -101,7 +102,7 @@ class ServerApiTests(unittest.TestCase):
     def test_defaults_are_not_mutated_when_reading_database(self):
         modules = load_modules()
         defaults = get_statuses(Path(self.temporary_directory.name) / "state.sqlite3", modules)
-        self.assertEqual(sum(value == "active" for value in defaults.values()), 7)
+        self.assertEqual(sum(value == "active" for value in defaults.values()), 8)
 
     def test_static_blocks_path_traversal_with_403(self):
         outside = Path(self.temporary_directory.name) / "secret.txt"

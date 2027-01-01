@@ -23,9 +23,15 @@ class ContentConflictError(IngestionError):
 
 
 class HttpClientError(IngestionError):
-    def __init__(self, message: str, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        status_code: int | None = None,
+        retry_after_seconds: float | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
 
 
 def compute_payload_sha256(payload: Mapping[str, Any]) -> str:
@@ -56,6 +62,7 @@ class IngestionSpec:
     page_size: int = DEFAULT_SAMPLE_LIMIT
     search_query: str | None = None
     skip_start: int = 0
+    sort: str | None = None
 
 
 @dataclass(frozen=True)
