@@ -2,6 +2,8 @@
 
 [![HealthBeauty CI/CD](https://github.com/hotmail132435-bot/HealthyBeautyfull/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/hotmail132435-bot/HealthyBeautyfull/actions/workflows/ci-cd.yml)
 
+**Live demo:** _pending initial merge to `main` and Cloudflare Workers setup_ — see [ops/openfda-demo.md](ops/openfda-demo.md).
+
 HealthBeauty is a medical and skincare data engineering project built around two working components: an end-to-end `openFDA` drug product labeling vertical slice (`src/` ingestion -> `dbt-duckdb` transformations -> `evals/` data quality checks, automated via `M07` Docker orchestration with `supercronic` + `run-once`) and a 16-module roadmap tracker (`backend/` + `frontend/`). The data slice ingests public labeling records from the [openFDA Drug Product Labeling API](https://api.fda.gov/drug/label.json) under [openFDA Terms](https://open.fda.gov/terms/) (U.S. FDA open data for research and data pipelines; not for clinical or medical care decisions), stores immutable raw JSONL records with SHA-256 checksums, models them in DuckDB, and verifies reconciliation, completeness, freshness, and golden-set outputs.
 
 ## Architecture
@@ -181,6 +183,7 @@ npm run dev
 
 - Dev UI with API proxy: `http://localhost:5173` (Node dev server proxies `/api` to Python on `:8000`)
 - Built static UI + API: `http://localhost:8000` (health check at `/api/health`)
+- Read-only static demo build (no backend/live data; optional `--summary`): `node scripts/build.mjs --demo` + `npx --yes wrangler@4.177.0 dev` (see [ops/openfda-demo.md](ops/openfda-demo.md))
 - Docker Compose: `docker compose up --build` -> `http://localhost:8080` (stores SQLite state in volume `healthbeauty-state`)
 
 Roadmap module statuses in [modules.json](frontend/src/modules.json):
@@ -204,23 +207,30 @@ npm run lint
 
 ## Data Quality & Verification Summary
 
-- **Python & Node test suites:** `57` Python tests (`9` stdlib eval tests in `tests/test_evals.py`, `3` DuckDB integration tests in `tests/test_integration_duckdb_evals.py`, `12` orchestration tests in `tests/test_orchestration.py` with `1` DuckDB end-to-end test skipped cleanly when `duckdb` is absent, and `33` across governance, ingestion, CLI, and server API) and `6` Node tests (`scripts/data.test.mjs`, `scripts/dev.test.mjs`).
-- **`dbt` tests:** `43` checks per run (`37` schema tests across `stg_openfda_drug_labels` and `mart_drug_labels` + `6` singular tests checking distinct `set_id` counts, latest version selection, non-blank mart slices, zero leaked `api_key` values in `source_url`, malformed JSON line warnings, and unparsed `effective_time` warnings).
+- **Automated verification commands** (live pass/fail status shown in the CI badge above):
+  - Stdlib Python unit/API/CLI/orchestration suite: `py -m unittest discover -s tests -v`
+  - Full Python + DuckDB integration suite: `.venv-dbt\Scripts\python.exe -m unittest discover -s tests -v`
+  - Node roadmap, dev server, demo build, CSP & UI suite: `npm test`
+  - Static frontend & demo builds: `npm run build` and `node scripts/build.mjs --demo`
+  - Linters: `.venv\Scripts\ruff.exe check .` and `npm run lint`
+- **`dbt` tests:** `.venv-dbt\Scripts\dbt.exe test --project-dir dbt --profiles-dir dbt` runs column schema tests across `stg_openfda_drug_labels` and `mart_drug_labels` plus singular tests in `dbt/tests/` (verifying distinct `set_id` counts, latest version selection, non-blank mart slices, zero leaked `api_key` values in `source_url`, malformed JSON line warnings, and unparsed `effective_time` warnings).
 - **Latest observed `evals.data_quality` measurements:**
-  - **Offline fixture** (`tests/fixtures/openfda_dbt_sample.jsonl`): `14` non-empty lines -> `13` valid JSON (`1` malformed line skipped with warning) -> `13` staging rows -> `11` mart rows, `8/8` golden-set cases `PASS`, `41` dbt pass / `2` dbt warn.
-  - **Live `openFDA` sample (local host, `2026-12-22`):** `data/raw/openfda_drug_label/records.jsonl` (`100` labels) -> `100` staging -> `100` mart (`0` malformed lines, `0` unparsed `effective_date`), `70/100 (70.0%)` missing `openfda` metadata (`WARN`), `18/100 (18.0%)` missing `warnings` (`WARN`), freshness `latest_ingest_date=2026-12-22` (`age=10d` when queried `2027-01-01`, `<= 30d` threshold), `43/43` dbt tests `PASS`.
-  - **Live `openFDA` sample via `M07` Docker `orchestrator run-once` (`2026-12-30`, `sort=effective_time:desc`):** `100` new labels ingested -> `100` staging -> `100` mart (`4/100` `4.0%` missing `openfda`, `13/100` `13.0%` missing `warnings`, `0/100` unparsed `effective_date`, `43/43` dbt tests `PASS`, `41.619s`).
+  - **Offline fixture** (`tests/fixtures/openfda_dbt_sample.jsonl`): `14` non-empty lines -> `13` valid JSON (`1` malformed line skipped with warning) -> `13` staging rows -> `11` mart rows, `golden_set_cases` `PASS`, intentional fixture warnings remain `WARN` (exit `0`).
+  - **Live `openFDA` sample (local host, `2026-12-22`):** `data/raw/openfda_drug_label/records.jsonl` (`100` labels) -> `100` staging -> `100` mart (`0` malformed lines, `0` unparsed `effective_date`), `70/100 (70.0%)` missing `openfda` metadata (`WARN`), `18/100 (18.0%)` missing `warnings` (`WARN`), freshness `latest_ingest_date=2026-12-22` (`<= 30d` threshold), `dbt_test_results` `PASS`.
+  - **Live `openFDA` sample via `M07` Docker `orchestrator run-once` (`2026-12-30`, `sort=effective_time:desc`):** `100` new labels ingested -> `100` staging -> `100` mart (`4/100` `4.0%` missing `openfda`, `13/100` `13.0%` missing `warnings`, `0/100` unparsed `effective_date`, `dbt_test_results` `PASS`, `41.619s`).
 
 ## CI/CD Pipeline
 
-[.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) runs `validate` and `dbt-evals` in parallel on pull requests, pushes to `main` or `v*` tags, or manual dispatch, then gates `publish` on both jobs passing:
+[.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) runs `validate` and `dbt-evals` in parallel on pull requests, pushes to `main` or `v*` tags, or manual dispatch, then gates `publish` and `deploy-demo` on both jobs passing:
 
 ```mermaid
 flowchart LR
-    TRIG["PR / push (main, v*) / dispatch"] --> VAL["validate<br/>ruff, biome lint, stdlib tests (53/57),<br/>npm test & build, docker build"]
-    TRIG --> DBT["dbt-evals<br/>57 tests (incl. DuckDB),<br/>dbt build, evals --fixture --strict"]
+    TRIG["PR / push (main, v*) / dispatch"] --> VAL["validate<br/>ruff, biome lint, stdlib Python tests,<br/>npm test & build, docker build"]
+    TRIG --> DBT["dbt-evals<br/>Python & DuckDB tests, dbt build,<br/>evals --fixture --strict, demo_summary"]
     VAL --> PUB["publish (push to main / v*)<br/>push image to ghcr.io"]
     DBT --> PUB
+    VAL --> DEP["deploy-demo (push to main only)<br/>build --demo --summary, wrangler-action,<br/>post-deploy smoke test"]
+    DBT --> DEP
 ```
 
 ## Key Design Decisions & Trade-Offs
@@ -243,8 +253,8 @@ flowchart LR
 - `src/`: `M01`–`M02` and `M07` source governance catalog, `openFDA` connector, idempotent JSONL raw store, OS run lock, pipeline orchestrator, and CLIs.
 - `dbt/`: `M03`–`M05` DuckDB models (`stg_openfda_drug_labels`, `mart_drug_labels`) and data tests.
 - `evals/`: `M06` Python data quality reconciliation, completeness, freshness, and golden-set verifier.
-- `ops/`: Local CLI and Docker orchestration runbooks (`openfda-ingestion.md`, `openfda-evals.md`, `openfda-orchestration.md`).
+- `ops/`: Local CLI, Docker orchestration, and demo hosting runbooks (`openfda-ingestion.md`, `openfda-evals.md`, `openfda-orchestration.md`, `openfda-demo.md`).
 - `backend/`, `frontend/`, `scripts/`: Project Map API (SQLite), web UI, Node dev proxy, static build scripts, and orchestrator container entrypoint.
-- `Dockerfile`, `Dockerfile.orchestrator`, `compose.yaml`, `.env.example`: Container definitions and Compose profile (`pipeline`) for Project Map and `M07` orchestration.
+- `wrangler.jsonc`, `Dockerfile`, `Dockerfile.orchestrator`, `compose.yaml`, `.env.example`: Cloudflare Workers Static Assets config (`frontend/dist-demo`), container definitions, and Compose profile (`pipeline`).
 - `tests/`: Python unit/integration suites and test fixtures (`tests/fixtures/`).
 - `docs/`, `skills/`: `M01` source catalog, planned docs layout, and skill catalog skeleton.
