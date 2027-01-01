@@ -14,6 +14,7 @@ dbt/.user.yml
 .venv-dbt/
 node_modules/
 frontend/dist/
+frontend/dist-demo/
 .env
 .vtl/
 .DS_Store

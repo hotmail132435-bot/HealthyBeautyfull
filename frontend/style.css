@@ -109,6 +109,7 @@ section { margin-top: 42px; }
 .status-row strong { color: var(--text); }
 .action { border: 0; border-radius: 8px; background: var(--text); color: var(--surface); padding: 8px 11px; font-size: 12px; cursor: pointer; }
 .action:disabled { opacity: .5; cursor: wait; }
+.action[data-readonly="true"]:disabled { opacity: .72; cursor: default; }
 .panel-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .panel-heading h3 { margin: 0; font: 600 15px Manrope, sans-serif; }
 .folder-icon { color: var(--green); font-size: 20px; }

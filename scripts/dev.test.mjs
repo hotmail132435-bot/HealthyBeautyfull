@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { access, readFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -209,7 +210,7 @@ test("dev server proxies /api requests to loopback upstream, handles 502, and re
   }
 });
 
-function createDomStub() {
+function createDomStub({ demoMode = false } = {}) {
   const nodesByTag = [];
   function makeElement(tagName = "div") {
     const element = {
@@ -284,6 +285,9 @@ function createDomStub() {
     document: {
       documentElement: { dataset: {} },
       querySelector(selector) {
+        if (selector === 'meta[name="healthbeauty-demo"][content="true"]') {
+          return demoMode ? { content: "true" } : null;
+        }
         return byId[selector.slice(1)] || makeElement();
       },
       querySelectorAll(selector) {
@@ -357,4 +361,261 @@ test("Structure Guide updates file details for every clicked item", async () => 
   assert.ok(specButton, "Expected spec.md button in Structure Guide");
   specButton.listeners.click();
   assert.equal(byId["file-detail"].children[1].textContent, "docs/modules/M08-llm-gateway/spec.md");
+});
+
+async function collectRelativeFiles(rootDir, prefix = "") {
+  const entries = await readdir(rootDir, { withFileTypes: true });
+  const results = [];
+  for (const entry of entries) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const fullPath = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...(await collectRelativeFiles(fullPath, rel)));
+    } else {
+      results.push(rel);
+    }
+  }
+  return results.sort();
+}
+
+async function snapshotDir(rootDir) {
+  const files = await collectRelativeFiles(rootDir);
+  const snapshot = {};
+  for (const rel of files) {
+    const fullPath = path.join(rootDir, rel);
+    const info = await stat(fullPath);
+    const content = await readFile(fullPath, "utf8");
+    snapshot[rel] = { mtimeMs: info.mtimeMs, content };
+  }
+  return snapshot;
+}
+
+function findButtonsByText(root, targetText) {
+  const matches = [];
+  for (const child of root.children || []) {
+    if (child.tagName === "BUTTON" && child.textContent === targetText) matches.push(child);
+    matches.push(...findButtonsByText(child, targetText));
+  }
+  return matches;
+}
+
+test("demo build writes clean frontend/dist-demo with _headers and leaves frontend/dist untouched", async () => {
+  const demoDir = path.join(projectRoot, "frontend", "dist-demo");
+  await execFileAsync(process.execPath, [path.join(projectRoot, "scripts/build.mjs")], {
+    cwd: projectRoot,
+  });
+  const distBefore = await snapshotDir(distDir);
+
+  await mkdir(path.join(demoDir, "nested"), { recursive: true });
+  await writeFile(path.join(demoDir, "stale-old-file.txt"), "stale", "utf8");
+  await writeFile(path.join(demoDir, "nested", "old.json"), "{}", "utf8");
+
+  await execFileAsync(process.execPath, [path.join(projectRoot, "scripts/build.mjs"), "--demo"], {
+    cwd: projectRoot,
+  });
+
+  const distAfter = await snapshotDir(distDir);
+  assert.deepEqual(distAfter, distBefore, "build --demo must not alter frontend/dist/");
+
+  const demoFiles = await collectRelativeFiles(demoDir);
+  assert.deepEqual(demoFiles, [
+    "_headers",
+    "index.html",
+    "src/app.js",
+    "src/modules.json",
+    "style.css",
+  ]);
+
+  const demoHtml = await readFile(path.join(demoDir, "index.html"), "utf8");
+  assert.match(demoHtml, /<meta\s+name="healthbeauty-demo"\s+content="true"\s*\/?>/);
+
+  const headersText = await readFile(path.join(demoDir, "_headers"), "utf8");
+  assert.match(headersText, /^\/\*\r?\n/m);
+  assert.match(headersText, /^\s+X-Content-Type-Options:\s*nosniff$/m);
+  assert.match(headersText, /^\s+Referrer-Policy:\s*strict-origin-when-cross-origin$/m);
+  assert.match(headersText, /^\s+Content-Security-Policy:\s*.+$/m);
+  for (const directive of [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ]) {
+    assert.ok(headersText.includes(directive), `Missing CSP directive: ${directive}`);
+  }
+});
+
+test("demo build allowlist rejects unexpected files in dist-demo", async () => {
+  const buildModule = await import("./build.mjs");
+  assert.equal(typeof buildModule.buildFrontend, "function");
+  assert.equal(typeof buildModule.assertAllowedOutputFiles, "function");
+
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "hb-demo-allowlist-"));
+  try {
+    const outDir = path.join(tempRoot, "dist-demo");
+    await assert.rejects(
+      () =>
+        buildModule.buildFrontend({
+          demo: true,
+          outputDir: outDir,
+          onBeforeVerify: async (dir) => {
+            await writeFile(path.join(dir, "unexpected.sqlite3"), "leak", "utf8");
+          },
+        }),
+      /allowlist|unexpected/i,
+    );
+
+    const directDir = path.join(tempRoot, "direct-check");
+    await mkdir(directDir, { recursive: true });
+    for (const rel of buildModule.DEMO_ALLOWLIST) {
+      const target = path.join(directDir, rel);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, "ok", "utf8");
+    }
+    await assert.doesNotReject(() => buildModule.assertAllowedOutputFiles(directDir, buildModule.DEMO_ALLOWLIST));
+    await writeFile(path.join(directDir, "extra.txt"), "bad", "utf8");
+    await assert.rejects(
+      () => buildModule.assertAllowedOutputFiles(directDir, buildModule.DEMO_ALLOWLIST),
+      /allowlist|unexpected/i,
+    );
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("frontend HTML and app.js satisfy strict CSP rules with no inline styles, handlers, or scripts", async () => {
+  const buildModule = await import("./build.mjs");
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), "hb-demo-csp-"));
+  try {
+    await buildModule.buildFrontend({ demo: true, outputDir: tempDir });
+    const [sourceHtml, demoHtml, appJs] = await Promise.all([
+      readFile(path.join(frontendDir, "index.html"), "utf8"),
+      readFile(path.join(tempDir, "index.html"), "utf8"),
+      readFile(path.join(frontendDir, "src/app.js"), "utf8"),
+    ]);
+
+    for (const [label, html] of [
+      ["frontend/index.html", sourceHtml],
+      ["frontend/dist-demo/index.html", demoHtml],
+    ]) {
+      assert.doesNotMatch(html, /\bstyle\s*=/i, `${label} must not use inline style="" attributes`);
+      assert.doesNotMatch(html, /\bon[a-z]+\s*=/i, `${label} must not use inline event handlers`);
+      assert.doesNotMatch(
+        html,
+        /<script\b(?![^>]*\bsrc\s*=)/i,
+        `${label} must not contain inline <script> tags`,
+      );
+    }
+
+    assert.doesNotMatch(appJs, /\bstyle\s*=/i, 'app.js must not generate inline style="" strings');
+    assert.doesNotMatch(appJs, /\bon[a-z]+\s*=/i, "app.js must not generate inline event handlers");
+    assert.doesNotMatch(appJs, /<script\b/i, "app.js must not generate <script> tags");
+    assert.doesNotMatch(
+      appJs,
+      /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/,
+      "app.js must not use unsafe HTML injection APIs",
+    );
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("demo mode disables module status edits and emits 0 PUT and 0 /api requests", async () => {
+  const [appCode, modulesJson] = await Promise.all([
+    readFile(path.join(frontendDir, "src/app.js"), "utf8"),
+    readFile(path.join(frontendDir, "src/modules.json"), "utf8"),
+  ]);
+  const modules = JSON.parse(modulesJson);
+  const { byId, document } = createDomStub({ demoMode: true });
+  const fetchCalls = [];
+
+  vm.runInNewContext(appCode, {
+    document,
+    localStorage: { getItem: () => null, setItem: () => {} },
+    fetch: async (url, options = {}) => {
+      fetchCalls.push({ url, method: options.method || "GET" });
+      if (url === "/src/modules.json") {
+        return { ok: true, status: 200, json: async () => modules };
+      }
+      throw new Error(`Unexpected fetch in demo mode: ${options.method || "GET"} ${url}`);
+    },
+    console,
+    String,
+    Number,
+    Object,
+    Array,
+    Set,
+    JSON,
+    Error,
+  });
+
+  for (let tick = 0; tick < 20 && byId["module-detail"].children.length === 0; tick += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  assert.deepEqual(fetchCalls, [{ url: "/src/modules.json", method: "GET" }]);
+  assert.equal(byId.notice.hidden, true);
+
+  const readOnlyButtons = findButtonsByText(byId["module-detail"], "Read-only demo");
+  assert.equal(readOnlyButtons.length, 1);
+  assert.equal(readOnlyButtons[0].disabled, true);
+  assert.equal(readOnlyButtons[0].dataset.readonly, "true");
+  if (typeof readOnlyButtons[0].listeners.click === "function") {
+    await readOnlyButtons[0].listeners.click();
+  }
+
+  const moduleM08 = document
+    .querySelectorAll(".module-node")
+    .find((node) => node.dataset.id === "M08");
+  assert.ok(moduleM08, "Expected M08 module node");
+  moduleM08.listeners.click();
+  const m08Buttons = findButtonsByText(byId["module-detail"], "Read-only demo");
+  assert.equal(m08Buttons.length, 1);
+  assert.equal(m08Buttons[0].disabled, true);
+
+  assert.equal(
+    fetchCalls.filter((call) => call.method === "PUT" || call.url.startsWith("/api/")).length,
+    0,
+  );
+
+  // Local mode continues fetching /api/modules and enabling Cycle status
+  const localStub = createDomStub({ demoMode: false });
+  const localCalls = [];
+  vm.runInNewContext(appCode, {
+    document: localStub.document,
+    localStorage: { getItem: () => null, setItem: () => {} },
+    fetch: async (url, options = {}) => {
+      localCalls.push({ url, method: options.method || "GET" });
+      if (url === "/src/modules.json") {
+        return { ok: true, status: 200, json: async () => modules };
+      }
+      if (url === "/api/modules") {
+        return { ok: true, status: 200, json: async () => ({ statuses: {} }) };
+      }
+      throw new Error(`Unexpected local fetch: ${url}`);
+    },
+    console,
+    String,
+    Number,
+    Object,
+    Array,
+    Set,
+    JSON,
+    Error,
+  });
+
+  for (let tick = 0; tick < 20 && localStub.byId["module-detail"].children.length === 0; tick += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(localCalls, [
+    { url: "/src/modules.json", method: "GET" },
+    { url: "/api/modules", method: "GET" },
+  ]);
+  const localButtons = findButtonsByText(localStub.byId["module-detail"], "Cycle status");
+  assert.equal(localButtons.length, 1);
+  assert.equal(localButtons[0].disabled, false);
 });

@@ -73,6 +73,9 @@ const skillGroupsElement = $("#skills");
 const fileListElement = $("#file-list");
 const fileDetailElement = $("#file-detail");
 const noticeElement = $("#notice");
+const isDemoMode = Boolean(
+  document.querySelector('meta[name="healthbeauty-demo"][content="true"]'),
+);
 let modules = [];
 let selectedId = "M04";
 let activeFilter = "all";
@@ -234,9 +237,15 @@ function renderModuleDetail() {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "action";
-  button.disabled = !apiReady;
-  button.textContent = apiReady ? "Cycle status" : "API disconnected";
-  button.addEventListener("click", () => advanceStatus(module));
+  if (isDemoMode) {
+    button.disabled = true;
+    button.dataset.readonly = "true";
+    button.textContent = "Read-only demo";
+  } else {
+    button.disabled = !apiReady;
+    button.textContent = apiReady ? "Cycle status" : "API disconnected";
+    button.addEventListener("click", () => advanceStatus(module));
+  }
   statusRow.append(statusText, button);
   detailElement.append(tag, title, id, roadmapLabel, roadmap, outputLabel, output, skillsLabel, skills, statusRow);
   renderDocTree(module);
@@ -255,6 +264,7 @@ function renderDocTree(module) {
 }
 
 async function advanceStatus(module) {
+  if (isDemoMode) return;
   const button = detailElement.querySelector(".action");
   const current = currentStatus(module);
   const next = STATUS_ORDER[(STATUS_ORDER.indexOf(current) + 1) % STATUS_ORDER.length];
@@ -429,14 +439,19 @@ async function initialize() {
     return;
   }
 
-  try {
-    const response = await fetch("/api/modules");
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || `API error (${response.status})`);
-    statuses = result.statuses;
-    apiReady = true;
-  } catch (error) {
-    showNotice(`API disconnected; showing default statuses without persistence. ${error.message}`);
+  if (isDemoMode) {
+    apiReady = false;
+    statuses = {};
+  } else {
+    try {
+      const response = await fetch("/api/modules");
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || `API error (${response.status})`);
+      statuses = result.statuses;
+      apiReady = true;
+    } catch (error) {
+      showNotice(`API disconnected; showing default statuses without persistence. ${error.message}`);
+    }
   }
 
   renderLanes();
@@ -450,7 +465,7 @@ async function initialize() {
     button.addEventListener("click", () => selectFilter(button.dataset.filter));
   }
   $("#theme-toggle").addEventListener("click", setTheme);
-  if (apiReady) clearNotice();
+  if (apiReady || isDemoMode) clearNotice();
 }
 
 try {
