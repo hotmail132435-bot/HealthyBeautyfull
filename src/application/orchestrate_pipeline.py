@@ -59,6 +59,8 @@ class CommandResult:
     stdout: str
     stderr: str
     timed_out: bool = False
+    launch_error: bool = False
+    missing_executable: bool = False
 
 
 @dataclass(frozen=True)
@@ -248,7 +250,7 @@ def _redact_secrets(text: str, secrets: Sequence[str]) -> str:
     return redacted
 
 
-def _atomic_write_json(path: Path, payload: Any) -> None:
+def _atomic_write_text(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None
     try:
@@ -261,12 +263,27 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
             delete=False,
         ) as handle:
             tmp_path = Path(handle.name)
-            handle.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+            handle.write(content)
         os.replace(tmp_path, path)
     except Exception:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
         raise
+
+
+def _atomic_write_json(path: Path, payload: Any) -> None:
+    _atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+
+
+def _preflight_required_binaries(config: OrchestratorConfig) -> list[str]:
+    missing: list[str] = []
+    for label, executable in (
+        ("python", config.python_executable),
+        ("dbt", config.dbt_executable),
+    ):
+        if not executable.strip() or shutil.which(executable) is None:
+            missing.append(f"{label} executable not found: {executable!r}")
+    return missing
 
 
 def prune_old_logs(logs_dir: Path, retention_days: int, now: datetime) -> list[Path]:
@@ -293,17 +310,44 @@ def execute_subprocess_command(
     env: Mapping[str, str],
     timeout_seconds: float,
 ) -> CommandResult:
-    proc = subprocess.Popen(
-        list(args),
-        cwd=str(cwd),
-        env=dict(env),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        shell=False,
-    )
+    try:
+        proc = subprocess.Popen(
+            list(args),
+            cwd=str(cwd),
+            env=dict(env),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            shell=False,
+        )
+    except FileNotFoundError as exc:
+        binary = args[0] if args else "<empty>"
+        if not Path(cwd).is_dir():
+            return CommandResult(
+                returncode=1,
+                stdout="",
+                stderr=f"Working directory not found: {cwd} ({exc})",
+                launch_error=True,
+                missing_executable=False,
+            )
+        return CommandResult(
+            returncode=2,
+            stdout="",
+            stderr=f"Executable not found: {binary} ({exc})",
+            launch_error=True,
+            missing_executable=True,
+        )
+    except OSError as exc:
+        binary = args[0] if args else "<empty>"
+        return CommandResult(
+            returncode=1,
+            stdout="",
+            stderr=f"Failed to start {binary} ({type(exc).__name__}): {exc}",
+            launch_error=True,
+            missing_executable=False,
+        )
     try:
         stdout, stderr = proc.communicate(timeout=timeout_seconds)
         return CommandResult(
@@ -382,16 +426,20 @@ def _run_step_with_retries(
             )
             return True, result, {"step": step_name, "attempts": attempts}
 
-        if result.timed_out:
+        if result.timed_out or result.launch_error:
             reason = _redact_secrets(
-                f"{step_name} timed out after {timeout_seconds}s",
+                (
+                    f"{step_name} timed out after {timeout_seconds}s"
+                    if result.timed_out
+                    else (result.stderr or f"{step_name} failed to start")
+                ),
                 secrets,
             )
             attempts.append(
                 {
                     "attempt": attempt,
                     "returncode": result.returncode,
-                    "timed_out": True,
+                    "timed_out": result.timed_out,
                     "retryable": False,
                     "error": reason,
                 }
@@ -434,8 +482,108 @@ def _parse_ingest_failure(result: CommandResult) -> tuple[bool, float | None, st
 
 
 def _parse_dbt_failure(result: CommandResult) -> tuple[bool, float | None, str]:
-    text = (result.stderr or result.stdout or f"dbt build exited with {result.returncode}").strip()
+    parts = [part.strip() for part in (result.stderr, result.stdout) if part and part.strip()]
+    text = "\n".join(parts) if parts else f"dbt build exited with {result.returncode}"
     return True, None, text[-500:]
+
+
+def _failure_outcome(result: CommandResult) -> tuple[str, int]:
+    if result.missing_executable:
+        return "CONFIG_ERROR", 2
+    return "FAILED", 1
+
+
+def _finalize_run_output(
+    *,
+    run_id: str,
+    config: OrchestratorConfig,
+    status: str,
+    exit_code: int,
+    started_dt: datetime,
+    finished_dt: datetime,
+    records_written: int | None,
+    failed_step: str | None,
+    failure_message: str | None,
+    stale_lock_cleaned: bool,
+    steps_log: Sequence[dict[str, Any]],
+    log_path: Path,
+    alerts_dir: Path,
+    logs_dir: Path,
+    stamp: str,
+    secrets: Sequence[str],
+    post_webhook: Callable[[str, dict[str, Any], float], None],
+    out: TextIO,
+    err: TextIO,
+) -> PipelineRunSummary:
+    started_str = started_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    finished_str = finished_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    duration_seconds = round((finished_dt - started_dt).total_seconds(), 3)
+
+    run_record: dict[str, Any] = {
+        "run_id": run_id,
+        "mode": config.mode,
+        "status": status,
+        "exit_code": exit_code,
+        "started_at": started_str,
+        "finished_at": finished_str,
+        "duration_seconds": duration_seconds,
+        "records_written": records_written,
+        "failed_step": failed_step,
+        "stale_lock_cleaned": stale_lock_cleaned,
+        "steps": list(steps_log),
+    }
+    if failure_message:
+        run_record["error"] = _redact_secrets(failure_message, secrets)
+    _atomic_write_json(log_path, run_record)
+    prune_old_logs(logs_dir, config.log_retention_days, finished_dt)
+
+    out.write(
+        f"run_id={run_id} mode={config.mode} status={status} "
+        f"records_written={records_written} duration_s={duration_seconds} log={log_path}\n"
+    )
+
+    alert_path: Path | None = None
+    if exit_code != 0:
+        alert_path = alerts_dir / f"{stamp}_{run_id}_alert.json"
+        alert_payload = {
+            "run_id": run_id,
+            "mode": config.mode,
+            "status": status,
+            "exit_code": exit_code,
+            "failed_step": failed_step,
+            "error": _redact_secrets(failure_message or "Pipeline failed", secrets),
+            "timestamp": finished_str,
+            "log_path": str(log_path),
+            "webhook_configured": bool(config.webhook_url),
+        }
+        _atomic_write_json(alert_path, alert_payload)
+        err.write(
+            f"[{status}] run_id={run_id} failed_step={failed_step} "
+            f"error={alert_payload['error']} alert={alert_path}\n"
+        )
+        if config.webhook_url:
+            try:
+                post_webhook(config.webhook_url, alert_payload, config.webhook_timeout_seconds)
+            except (
+                urllib.error.URLError,
+                urllib.error.HTTPError,
+                http.client.HTTPException,
+                TimeoutError,
+                OSError,
+            ) as exc:
+                err.write(f"alert delivery failed ({type(exc).__name__})\n")
+
+    return PipelineRunSummary(
+        run_id=run_id,
+        status=status,
+        exit_code=exit_code,
+        started_at=started_str,
+        finished_at=finished_str,
+        records_written=records_written,
+        failed_step=failed_step,
+        log_path=log_path,
+        alert_path=alert_path,
+    )
 
 
 def _parse_evals_failure(result: CommandResult) -> tuple[bool, float | None, str]:
@@ -481,6 +629,31 @@ def run_pipeline_once(
     evals_dir = config.ops_dir / "evals"
     log_path = logs_dir / f"{stamp}_{run_id}.json"
 
+    if command_runner is None:
+        preflight_errors = _preflight_required_binaries(config)
+        if preflight_errors:
+            return _finalize_run_output(
+                run_id=run_id,
+                config=config,
+                status="CONFIG_ERROR",
+                exit_code=2,
+                started_dt=started_dt,
+                finished_dt=get_now().astimezone(UTC),
+                records_written=None,
+                failed_step="preflight",
+                failure_message="; ".join(preflight_errors),
+                stale_lock_cleaned=False,
+                steps_log=[],
+                log_path=log_path,
+                alerts_dir=alerts_dir,
+                logs_dir=logs_dir,
+                stamp=stamp,
+                secrets=secrets,
+                post_webhook=post_webhook,
+                out=out,
+                err=err,
+            )
+
     lock = RunLock(
         config.lock_path,
         run_id=run_id,
@@ -524,7 +697,6 @@ def run_pipeline_once(
     failure_message: str | None = None
     final_status = "SUCCESS"
     final_exit_code = 0
-    alert_path: Path | None = None
 
     try:
         if acquisition.stale_cleaned:
@@ -577,12 +749,11 @@ def run_pipeline_once(
                 step_meta["status"] = "SUCCESS"
                 steps_log.append(step_meta)
             else:
-                step_meta["status"] = "FAILED"
+                final_status, final_exit_code = _failure_outcome(ingest_res)
+                step_meta["status"] = final_status
                 steps_log.append(step_meta)
                 failed_step = "ingest"
                 failure_message = str(step_meta.get("error", "ingest failed"))
-                final_status = "FAILED"
-                final_exit_code = 1
 
         if failed_step is None:
             config.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -600,7 +771,7 @@ def run_pipeline_once(
                 dbt_args.extend(
                     ["--vars", json.dumps({"raw_records_path": raw_records_path.as_posix()})]
                 )
-            ok, _, step_meta = _run_step_with_retries(
+            ok, dbt_res, step_meta = _run_step_with_retries(
                 step_name="dbt_build",
                 args=dbt_args,
                 cwd=config.project_root,
@@ -613,13 +784,15 @@ def run_pipeline_once(
                 sleeper=sleep_fn,
                 parse_failure=_parse_dbt_failure,
             )
-            step_meta["status"] = "SUCCESS" if ok else "FAILED"
-            steps_log.append(step_meta)
             if not ok:
+                final_status, final_exit_code = _failure_outcome(dbt_res)
+                step_meta["status"] = final_status
+                steps_log.append(step_meta)
                 failed_step = "dbt_build"
                 failure_message = str(step_meta.get("error", "dbt_build failed"))
-                final_status = "FAILED"
-                final_exit_code = 1
+            else:
+                step_meta["status"] = "SUCCESS"
+                steps_log.append(step_meta)
 
         if failed_step is None:
             evals_dir.mkdir(parents=True, exist_ok=True)
@@ -661,9 +834,9 @@ def run_pipeline_once(
             eval_overall = str(eval_doc.get("overall_status", "PASS")) if eval_doc else "PASS"
             if ok:
                 if eval_run_path.is_file():
-                    latest_eval_path.write_text(
+                    _atomic_write_text(
+                        latest_eval_path,
                         eval_run_path.read_text(encoding="utf-8"),
-                        encoding="utf-8",
                     )
                 else:
                     _atomic_write_json(
@@ -675,78 +848,32 @@ def run_pipeline_once(
                 step_meta["eval_overall_status"] = eval_overall
                 steps_log.append(step_meta)
             else:
-                step_meta["status"] = "FAILED"
+                final_status, final_exit_code = _failure_outcome(eval_res)
+                step_meta["status"] = final_status
                 steps_log.append(step_meta)
                 failed_step = "evals_strict"
                 failure_message = str(step_meta.get("error", "evals_strict failed"))
-                final_status = "FAILED"
-                final_exit_code = 1
     finally:
         lock.release()
 
-    finished_dt = get_now().astimezone(UTC)
-    started_str = started_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-    finished_str = finished_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-    duration_seconds = round((finished_dt - started_dt).total_seconds(), 3)
-
-    run_record = {
-        "run_id": run_id,
-        "mode": config.mode,
-        "status": final_status,
-        "exit_code": final_exit_code,
-        "started_at": started_str,
-        "finished_at": finished_str,
-        "duration_seconds": duration_seconds,
-        "records_written": records_written,
-        "failed_step": failed_step,
-        "stale_lock_cleaned": acquisition.stale_cleaned,
-        "steps": steps_log,
-    }
-    _atomic_write_json(log_path, run_record)
-    prune_old_logs(logs_dir, config.log_retention_days, finished_dt)
-
-    out.write(
-        f"run_id={run_id} mode={config.mode} status={final_status} "
-        f"records_written={records_written} duration_s={duration_seconds} log={log_path}\n"
-    )
-
-    if final_status == "FAILED":
-        alert_path = alerts_dir / f"{stamp}_{run_id}_alert.json"
-        alert_payload = {
-            "run_id": run_id,
-            "mode": config.mode,
-            "status": "FAILED",
-            "failed_step": failed_step,
-            "error": _redact_secrets(failure_message or "Pipeline failed", secrets),
-            "timestamp": finished_str,
-            "log_path": str(log_path),
-            "webhook_configured": bool(config.webhook_url),
-        }
-        _atomic_write_json(alert_path, alert_payload)
-        err.write(
-            f"[FAILED] run_id={run_id} failed_step={failed_step} "
-            f"error={alert_payload['error']} alert={alert_path}\n"
-        )
-        if config.webhook_url:
-            try:
-                post_webhook(config.webhook_url, alert_payload, config.webhook_timeout_seconds)
-            except (
-                urllib.error.URLError,
-                urllib.error.HTTPError,
-                http.client.HTTPException,
-                TimeoutError,
-                OSError,
-            ) as exc:
-                err.write(f"alert delivery failed ({type(exc).__name__})\n")
-
-    return PipelineRunSummary(
+    return _finalize_run_output(
         run_id=run_id,
+        config=config,
         status=final_status,
         exit_code=final_exit_code,
-        started_at=started_str,
-        finished_at=finished_str,
+        started_dt=started_dt,
+        finished_dt=get_now().astimezone(UTC),
         records_written=records_written,
         failed_step=failed_step,
+        failure_message=failure_message,
+        stale_lock_cleaned=acquisition.stale_cleaned,
+        steps_log=steps_log,
         log_path=log_path,
-        alert_path=alert_path,
+        alerts_dir=alerts_dir,
+        logs_dir=logs_dir,
+        stamp=stamp,
+        secrets=secrets,
+        post_webhook=post_webhook,
+        out=out,
+        err=err,
     )

@@ -609,6 +609,214 @@ class OrchestrationTests(unittest.TestCase):
             self.assertFalse(old_file.exists())
             self.assertTrue(recent_file.exists())
 
+    def test_preflight_checks_required_binaries_before_lock_and_ingest(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp = Path(tmp_dir)
+            secret_hook = "https://hooks.example.com/services/secret-preflight-hook"
+
+            # 1. Missing dbt executable fails with exit 2 + log + alert BEFORE acquiring lock
+            cfg_locked = _make_config(
+                tmp / "locked",
+                mode="live",
+                dbt_executable="nonexistent_dbt_binary_xyz",
+                max_retries=2,
+                webhook_url=secret_hook,
+            )
+            holder = RunLock(cfg_locked.lock_path, run_id="active-holder")
+            self.assertTrue(holder.acquire().acquired)
+            sent_hooks: list[tuple[str, dict[str, Any], float]] = []
+            try:
+                out_locked = io.StringIO()
+                err_locked = io.StringIO()
+                with mock.patch(
+                    "src.application.orchestrate_pipeline.execute_subprocess_command",
+                    side_effect=AssertionError("must not invoke subprocesses on preflight failure"),
+                ):
+                    summary = run_pipeline_once(
+                        cfg_locked,
+                        sleeper=lambda _: self.fail("must not sleep on preflight failure"),
+                        webhook_sender=lambda u, p, t: sent_hooks.append((u, p, t)),
+                        out_stream=out_locked,
+                        err_stream=err_locked,
+                    )
+            finally:
+                holder.release()
+
+            self.assertEqual(summary.exit_code, 2)
+            self.assertEqual(summary.status, "CONFIG_ERROR")
+            self.assertEqual(summary.failed_step, "preflight")
+            self.assertIsNotNone(summary.log_path)
+            self.assertTrue(summary.log_path.is_file())
+            self.assertIsNotNone(summary.alert_path)
+            self.assertTrue(summary.alert_path.is_file())
+            self.assertEqual(len(sent_hooks), 1)
+            self.assertEqual(sent_hooks[0][1]["failed_step"], "preflight")
+            for text in (
+                out_locked.getvalue(),
+                err_locked.getvalue(),
+                summary.log_path.read_text(encoding="utf-8"),
+                summary.alert_path.read_text(encoding="utf-8"),
+            ):
+                self.assertNotIn(secret_hook, text)
+
+            # 2. Missing python executable in live mode fails preflight without lock or ingest
+            cfg_no_py = _make_config(
+                tmp / "no_python",
+                mode="live",
+                python_executable="nonexistent_python_binary_xyz",
+                dbt_executable=sys.executable,
+            )
+            with mock.patch(
+                "src.application.orchestrate_pipeline.execute_subprocess_command",
+                side_effect=AssertionError("ingest must not run when preflight fails"),
+            ):
+                summary_py = run_pipeline_once(
+                    cfg_no_py,
+                    sleeper=lambda _: self.fail("must not sleep on preflight failure"),
+                    out_stream=io.StringIO(),
+                    err_stream=io.StringIO(),
+                )
+            self.assertEqual(summary_py.exit_code, 2)
+            self.assertEqual(summary_py.status, "CONFIG_ERROR")
+            self.assertEqual(summary_py.failed_step, "preflight")
+            self.assertFalse(cfg_no_py.lock_path.exists())
+            self.assertTrue(summary_py.alert_path.is_file())
+
+            # 3. CLI main() returns exit 2 and creates alert when ORCH_DBT_EXECUTABLE is missing
+            cli_dir = tmp / "cli_preflight"
+            err_cli = io.StringIO()
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {"ORCH_DBT_EXECUTABLE": "nonexistent_dbt_binary_xyz"},
+                    clear=False,
+                ),
+                mock.patch(
+                    "src.application.orchestrate_pipeline.execute_subprocess_command",
+                    side_effect=AssertionError("must not run ingest when dbt is missing"),
+                ),
+            ):
+                cli_code = main(
+                    [
+                        "run-once",
+                        "--raw-root",
+                        str(cli_dir / "raw"),
+                        "--db-path",
+                        str(cli_dir / "warehouse" / "healthbeauty.duckdb"),
+                        "--ops-dir",
+                        str(cli_dir / "ops"),
+                        "--lock-path",
+                        str(cli_dir / "warehouse" / ".orchestrator.lock"),
+                    ],
+                    stdout=io.StringIO(),
+                    stderr=err_cli,
+                )
+            self.assertEqual(cli_code, 2)
+            self.assertFalse((cli_dir / "warehouse" / ".orchestrator.lock").exists())
+            self.assertTrue(any((cli_dir / "ops" / "alerts").glob("*_alert.json")))
+            self.assertIn("CONFIG_ERROR", err_cli.getvalue())
+
+    def test_step_launch_file_not_found_exits_2_and_other_oserror_exits_1_without_retry(self):
+        res_missing = execute_subprocess_command(
+            ["nonexistent_dbt_binary_xyz", "build"],
+            cwd=REPO_ROOT,
+            env=os.environ,
+            timeout_seconds=5.0,
+        )
+        self.assertEqual(res_missing.returncode, 2)
+
+        with mock.patch("subprocess.Popen", side_effect=PermissionError("access denied")):
+            res_perm = execute_subprocess_command(
+                [sys.executable, "--version"],
+                cwd=REPO_ROOT,
+                env=os.environ,
+                timeout_seconds=5.0,
+            )
+        self.assertEqual(res_perm.returncode, 1)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp = Path(tmp_dir)
+            cases = (
+                ("file_not_found", FileNotFoundError("No such file"), 2, "CONFIG_ERROR"),
+                ("permission_error", PermissionError("access denied"), 1, "FAILED"),
+            )
+            for name, exc, expected_code, expected_status in cases:
+                with self.subTest(case=name):
+                    cfg = _make_config(
+                        tmp / name,
+                        mode="fixture",
+                        dbt_executable=sys.executable,
+                        max_retries=2,
+                    )
+                    sleeps: list[float] = []
+                    with mock.patch("subprocess.Popen", side_effect=exc) as popen_mock:
+                        summary = run_pipeline_once(
+                            cfg,
+                            sleeper=sleeps.append,
+                            out_stream=io.StringIO(),
+                            err_stream=io.StringIO(),
+                        )
+                    self.assertEqual(popen_mock.call_count, 1)
+                    self.assertEqual(sleeps, [])
+                    self.assertEqual(summary.exit_code, expected_code)
+                    self.assertEqual(summary.status, expected_status)
+                    self.assertEqual(summary.failed_step, "dbt_build")
+                    self.assertTrue(summary.log_path.is_file())
+                    self.assertTrue(summary.alert_path.is_file())
+
+                    probe = RunLock(cfg.lock_path, run_id=f"after-{name}")
+                    acq = probe.acquire()
+                    try:
+                        self.assertTrue(acq.acquired)
+                    finally:
+                        probe.release()
+
+    def test_dbt_failure_combines_stderr_and_stdout_and_latest_eval_writes_atomically(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp = Path(tmp_dir)
+
+            def dbt_warn_and_fail_runner(args, *, cwd, env, timeout_seconds):
+                return CommandResult(
+                    1,
+                    "Completed with 1 error:\nFailure in test unique_mart_drug_labels_set_id",
+                    "UserWarning: deprecation notice",
+                )
+
+            summary_fail = run_pipeline_once(
+                _make_config(tmp / "dbt_err", mode="fixture", max_retries=0),
+                command_runner=dbt_warn_and_fail_runner,
+                out_stream=io.StringIO(),
+                err_stream=io.StringIO(),
+            )
+            self.assertEqual(summary_fail.exit_code, 1)
+            alert_text = summary_fail.alert_path.read_text(encoding="utf-8")
+            self.assertIn("UserWarning: deprecation notice", alert_text)
+            self.assertIn("unique_mart_drug_labels_set_id", alert_text)
+
+            def ok_eval_runner(args, *, cwd, env, timeout_seconds):
+                if "build" in args:
+                    return CommandResult(0, "Done. PASS=43 WARN=2 ERROR=0", "")
+                if "evals.data_quality" in args:
+                    out_file = Path(args[args.index("--out") + 1])
+                    out_file.parent.mkdir(parents=True, exist_ok=True)
+                    out_file.write_text(_evals_ok_stdout("WARN"), encoding="utf-8")
+                    return CommandResult(0, _evals_ok_stdout("WARN"), "")
+                raise AssertionError(f"Unexpected args: {args}")
+
+            cfg_ok = _make_config(tmp / "atomic_eval", mode="fixture", max_retries=0)
+            latest_path = cfg_ok.ops_dir / "evals" / "latest_openfda_eval.json"
+            with mock.patch("os.replace", wraps=os.replace) as replace_spy:
+                summary_ok = run_pipeline_once(
+                    cfg_ok,
+                    command_runner=ok_eval_runner,
+                    out_stream=io.StringIO(),
+                    err_stream=io.StringIO(),
+                )
+            self.assertEqual(summary_ok.exit_code, 0)
+            self.assertTrue(latest_path.is_file())
+            replaced_targets = [Path(call.args[1]) for call in replace_spy.call_args_list]
+            self.assertIn(latest_path, replaced_targets)
+
     @unittest.skipUnless(
         HAS_DUCKDB,
         "duckdb is installed in .venv-dbt, skipped when running outside .venv-dbt",
