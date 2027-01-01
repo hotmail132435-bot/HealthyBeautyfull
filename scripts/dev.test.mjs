@@ -210,7 +210,7 @@ test("dev server proxies /api requests to loopback upstream, handles 502, and re
   }
 });
 
-function createDomStub({ demoMode = false } = {}) {
+function createDomStub({ demoMode = false, hasDemoSummary = false } = {}) {
   const nodesByTag = [];
   function makeElement(tagName = "div") {
     const element = {
@@ -271,13 +271,18 @@ function createDomStub({ demoMode = false } = {}) {
       "file-list",
       "file-detail",
       "notice",
+      "pipeline-summary",
       "module-count",
       "skill-count",
       "active-count",
       "progress-bar",
       "search",
       "theme-toggle",
-    ].map((id) => [id, makeElement("div")]),
+    ].map((id) => {
+      const element = makeElement(id === "pipeline-summary" ? "section" : "div");
+      if (id === "notice" || id === "pipeline-summary") element.hidden = true;
+      return [id, element];
+    }),
   );
 
   return {
@@ -287,6 +292,9 @@ function createDomStub({ demoMode = false } = {}) {
       querySelector(selector) {
         if (selector === 'meta[name="healthbeauty-demo"][content="true"]') {
           return demoMode ? { content: "true" } : null;
+        }
+        if (selector === 'meta[name="healthbeauty-demo-summary"][content="true"]') {
+          return demoMode && hasDemoSummary ? { content: "true" } : null;
         }
         return byId[selector.slice(1)] || makeElement();
       },
@@ -618,4 +626,302 @@ test("demo mode disables module status edits and emits 0 PUT and 0 /api requests
   const localButtons = findButtonsByText(localStub.byId["module-detail"], "Cycle status");
   assert.equal(localButtons.length, 1);
   assert.equal(localButtons[0].disabled, false);
+});
+
+function collectNodeText(node) {
+  if (!node) return "";
+  const parts = [];
+  if (typeof node.textContent === "string" && node.textContent.length > 0) {
+    parts.push(node.textContent);
+  }
+  for (const child of node.children || []) {
+    const childText = collectNodeText(child);
+    if (childText) parts.push(childText);
+  }
+  return parts.join(" ");
+}
+
+function makeSampleDemoSummary({
+  overallStatus = "WARN",
+  warnTests = ["warn_malformed_raw_json_lines", "warn_unparsed_effective_time"],
+  checks,
+  warningSummary,
+} = {}) {
+  return {
+    schema_version: 1,
+    dataset_label: "fixture",
+    overall_status: overallStatus,
+    generated_at: "2027-01-01T15:55:00Z",
+    commit_sha: "a810fd1",
+    raw_summary: {
+      raw_nonempty_lines: 14,
+      raw_valid_json_lines: 13,
+      raw_malformed_json_lines: 1,
+      raw_distinct_set_id_count: 11,
+    },
+    warehouse_metrics: {
+      stg_row_count: 13,
+      stg_distinct_set_id_count: 11,
+      mart_row_count: 11,
+      missing_openfda_count: 3,
+      missing_warnings_count: 3,
+      unparsed_effective_date_count: 1,
+    },
+    dbt_run_summary: {
+      found: true,
+      total_tests: 43,
+      passed: 41,
+      warned: warnTests.length,
+      failed: 0,
+      errored: 0,
+      skipped: 0,
+      not_executed: 0,
+      warn_tests: warnTests,
+    },
+    golden_set: {
+      passed_cases: 8,
+      total_cases: 8,
+    },
+    checks: checks || [
+      {
+        check_id: "jsonl_reconciliation",
+        category: "reconciliation",
+        status: "WARN",
+        message: "Counts match (stg=13, mart=11); 1 malformed JSON line(s) skipped",
+      },
+      {
+        check_id: "missing_openfda_rate",
+        category: "completeness",
+        status: "WARN",
+        message: "Missing openfda metadata (mart): 3/11 (27.3%)",
+      },
+      {
+        check_id: "missing_warnings_rate",
+        category: "completeness",
+        status: "WARN",
+        message: "Missing warnings section (mart): 3/11 (27.3%)",
+      },
+      {
+        check_id: "unparsed_effective_date_rate",
+        category: "completeness",
+        status: "WARN",
+        message: "Unparsed effective_time (staging): 1/13 (7.7%)",
+      },
+      {
+        check_id: "golden_set_cases",
+        category: "golden_set",
+        status: "PASS",
+        message: "Golden set passed 8/8 case(s)",
+      },
+      {
+        check_id: "dbt_test_results",
+        category: "dbt_tests",
+        status: "WARN",
+        message: "dbt tests: total=43, pass=41, warn=2",
+      },
+    ],
+    warning_summary: warningSummary || {
+      kind: "expected_fixture_warnings",
+      unexpected_checks: [],
+      note: "Fixture dataset intentionally includes malformed JSON and missing-field rows to verify pipeline checks.",
+    },
+    disclaimer: "Sample offline fixture from openFDA drug labels; for pipeline demonstration only, not medical advice.",
+  };
+}
+
+test("demo build --summary validates schema cleanly and rejects missing or invalid summary files", async () => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "hb-demo-summary-build-"));
+  try {
+    const outNoSummary = path.join(tempRoot, "dist-no-summary");
+    await execFileAsync(
+      process.execPath,
+      [path.join(projectRoot, "scripts/build.mjs"), "--demo"],
+      { cwd: projectRoot },
+    );
+
+    const buildModule = await import("./build.mjs");
+    const noSummaryResult = await buildModule.buildFrontend({ demo: true, outputDir: outNoSummary });
+    assert.equal(noSummaryResult.fileCount, 5);
+    await assert.rejects(
+      access(path.join(outNoSummary, "pipeline-summary.json")),
+      { code: "ENOENT" },
+    );
+
+    const validSummaryPath = path.join(tempRoot, "valid-summary.json");
+    await writeFile(validSummaryPath, JSON.stringify(makeSampleDemoSummary()), "utf8");
+    const outWithSummary = path.join(tempRoot, "dist-with-summary");
+    const summaryResult = await buildModule.buildFrontend({
+      demo: true,
+      outputDir: outWithSummary,
+      summaryPath: validSummaryPath,
+    });
+    assert.equal(summaryResult.fileCount, 6);
+    const bundledSummary = JSON.parse(
+      await readFile(path.join(outWithSummary, "pipeline-summary.json"), "utf8"),
+    );
+    assert.equal(bundledSummary.commit_sha, "a810fd1");
+    const bundledHtml = await readFile(path.join(outWithSummary, "index.html"), "utf8");
+    assert.match(bundledHtml, /<meta\s+name="healthbeauty-demo-summary"\s+content="true"\s*\/?>/);
+
+    // Invalid CLI flags / files must exit non-zero
+    for (const [label, args] of [
+      ["missing file", ["--demo", "--summary", path.join(tempRoot, "missing.json")]],
+      ["corrupt json", ["--demo", "--summary", path.join(tempRoot, "corrupt.json")]],
+      ["extra field schema", ["--demo", "--summary", path.join(tempRoot, "bad-schema.json")]],
+      ["missing key schema", ["--demo", "--summary", path.join(tempRoot, "missing-key.json")]],
+      ["non-utc timestamp", ["--demo", "--summary", path.join(tempRoot, "bad-time.json")]],
+    ]) {
+      if (label === "corrupt json") {
+        await writeFile(path.join(tempRoot, "corrupt.json"), "{not json", "utf8");
+      }
+      if (label === "extra field schema") {
+        const bad = makeSampleDemoSummary();
+        bad.unexpected_field = "leak";
+        await writeFile(path.join(tempRoot, "bad-schema.json"), JSON.stringify(bad), "utf8");
+      }
+      if (label === "missing key schema") {
+        const missingKey = makeSampleDemoSummary();
+        delete missingKey.disclaimer;
+        await writeFile(path.join(tempRoot, "missing-key.json"), JSON.stringify(missingKey), "utf8");
+      }
+      if (label === "non-utc timestamp") {
+        const badTime = makeSampleDemoSummary();
+        badTime.generated_at = "2027-01-01T15:55:00";
+        await writeFile(path.join(tempRoot, "bad-time.json"), JSON.stringify(badTime), "utf8");
+      }
+      await assert.rejects(
+        () =>
+          execFileAsync(process.execPath, [path.join(projectRoot, "scripts/build.mjs"), ...args], {
+            cwd: projectRoot,
+          }),
+        (err) => err && typeof err.code === "number" && err.code !== 0,
+        `Expected build --demo --summary with ${label} to exit non-zero`,
+      );
+    }
+
+    await assert.rejects(
+      () =>
+        buildModule.buildFrontend({
+          demo: true,
+          outputDir: path.join(tempRoot, "dist-unexpected-summary"),
+          onBeforeVerify: async (dir) => {
+            await writeFile(path.join(dir, "pipeline-summary.json"), "{}", "utf8");
+          },
+        }),
+      /allowlist|unexpected/i,
+    );
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("demo UI renders summary fallback, known WARN note, unexpected warning with check name, UTC time, and short SHA", async () => {
+  const [appCode, modulesJson] = await Promise.all([
+    readFile(path.join(frontendDir, "src/app.js"), "utf8"),
+    readFile(path.join(frontendDir, "src/modules.json"), "utf8"),
+  ]);
+  const modules = JSON.parse(modulesJson);
+
+  async function runAppWithSummary({ hasDemoSummary, summaryPayload, summaryStatus = 200 }) {
+    const stub = createDomStub({ demoMode: true, hasDemoSummary });
+    const fetchCalls = [];
+    vm.runInNewContext(appCode, {
+      document: stub.document,
+      localStorage: { getItem: () => null, setItem: () => {} },
+      fetch: async (url, options = {}) => {
+        fetchCalls.push({ url, method: options.method || "GET" });
+        if (url === "/src/modules.json") {
+          return { ok: true, status: 200, json: async () => modules };
+        }
+        if (url === "/pipeline-summary.json") {
+          if (summaryStatus !== 200) {
+            return { ok: false, status: summaryStatus, json: async () => ({}) };
+          }
+          return { ok: true, status: 200, json: async () => summaryPayload };
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      },
+      console,
+      String,
+      Number,
+      Object,
+      Array,
+      Set,
+      JSON,
+      Error,
+    });
+    for (let tick = 0; tick < 25; tick += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    return { ...stub, fetchCalls };
+  }
+
+  // Case 1: built without --summary -> "summary not bundled"
+  const unbundled = await runAppWithSummary({ hasDemoSummary: false });
+  assert.equal(unbundled.byId["pipeline-summary"].hidden, false);
+  assert.match(collectNodeText(unbundled.byId["pipeline-summary"]), /summary not bundled/i);
+  assert.deepEqual(unbundled.fetchCalls, [{ url: "/src/modules.json", method: "GET" }]);
+
+  // Case 2: known fixture WARN checks -> intentional malformed/fixture note, NOT "unexpected warning"
+  const knownWarn = await runAppWithSummary({
+    hasDemoSummary: true,
+    summaryPayload: makeSampleDemoSummary(),
+  });
+  assert.equal(knownWarn.byId["pipeline-summary"].hidden, false);
+  const knownText = collectNodeText(knownWarn.byId["pipeline-summary"]);
+  assert.match(knownText, /\bWARN\b/);
+  assert.match(knownText, /2027-01-01T15:55:00Z/);
+  assert.match(knownText, /a810fd1/);
+  assert.match(knownText, /openFDA/);
+  assert.match(knownText, /not medical advice/i);
+  assert.match(knownText, /fixture/i);
+  assert.match(knownText, /malformed/i);
+  assert.doesNotMatch(knownText, /unexpected warning/i);
+
+  // Case 3: unexpected WARN check -> shows "unexpected warning" with check name
+  const unexpectedSummary = makeSampleDemoSummary({
+    checks: [
+      ...makeSampleDemoSummary().checks,
+      {
+        check_id: "unexpected_schema_drift",
+        category: "schema",
+        status: "WARN",
+        message: "Column variance observed",
+      },
+    ],
+    warningSummary: {
+      kind: "unexpected_warning",
+      unexpected_checks: ["unexpected_schema_drift"],
+      note: "Fixture run reported an unexpected warning in check(s): unexpected_schema_drift.",
+    },
+  });
+  const unexpectedWarn = await runAppWithSummary({
+    hasDemoSummary: true,
+    summaryPayload: unexpectedSummary,
+  });
+  const unexpectedText = collectNodeText(unexpectedWarn.byId["pipeline-summary"]);
+  assert.match(unexpectedText, /unexpected warning/i);
+  assert.match(unexpectedText, /unexpected_schema_drift/);
+  assert.doesNotMatch(unexpectedText, /intentionally includes malformed/i);
+
+  // Case 4: UI checks warn_tests allowlist directly even if warning_summary was stale
+  const unexpectedDbtWarn = await runAppWithSummary({
+    hasDemoSummary: true,
+    summaryPayload: makeSampleDemoSummary({
+      warnTests: ["warn_malformed_raw_json_lines", "warn_unexpected_drift"],
+    }),
+  });
+  const unexpectedDbtText = collectNodeText(unexpectedDbtWarn.byId["pipeline-summary"]);
+  assert.match(unexpectedDbtText, /unexpected warning/i);
+  assert.match(unexpectedDbtText, /warn_unexpected_drift/);
+  assert.doesNotMatch(unexpectedDbtText, /intentionally includes malformed/i);
+
+  // Case 5: bundled summary fetch returns 500 -> graceful fallback, modules still render
+  const failedFetch = await runAppWithSummary({
+    hasDemoSummary: true,
+    summaryStatus: 500,
+  });
+  assert.equal(failedFetch.byId["pipeline-summary"].hidden, false);
+  assert.match(collectNodeText(failedFetch.byId["pipeline-summary"]), /unavailable/i);
+  assert.equal(failedFetch.byId.notice.hidden, true);
 });

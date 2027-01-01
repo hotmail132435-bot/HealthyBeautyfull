@@ -6,6 +6,22 @@ const TRACKS = {
 const STATUS_ORDER = ["draft", "active", "frozen"];
 const STATUS_LABELS = { draft: "Draft", active: "Active", frozen: "Frozen" };
 const META_SKILLS = ["module-doc-writer", "adr-writer"];
+const DEMO_SUMMARY_URL = "/pipeline-summary.json";
+const KNOWN_FIXTURE_WARN_CHECKS = new Set([
+  "jsonl_reconciliation",
+  "missing_openfda_rate",
+  "missing_warnings_rate",
+  "unparsed_effective_date_rate",
+  "dbt_test_results",
+]);
+const KNOWN_FIXTURE_DBT_WARN_TESTS = new Set([
+  "warn_malformed_raw_json_lines",
+  "warn_unparsed_effective_time",
+]);
+const FIXTURE_INTENTIONAL_WARN_NOTE =
+  "Fixture dataset intentionally includes malformed JSON and missing-field rows to verify pipeline checks.";
+const DEFAULT_SAMPLE_DISCLAIMER =
+  "Sample offline fixture derived from openFDA drug labels; for pipeline demonstration only, not medical advice.";
 const ROOT_FILES = [
   {
     group: "Repo root",
@@ -73,8 +89,12 @@ const skillGroupsElement = $("#skills");
 const fileListElement = $("#file-list");
 const fileDetailElement = $("#file-detail");
 const noticeElement = $("#notice");
+const summaryElement = $("#pipeline-summary");
 const isDemoMode = Boolean(
   document.querySelector('meta[name="healthbeauty-demo"][content="true"]'),
+);
+const hasDemoSummary = Boolean(
+  document.querySelector('meta[name="healthbeauty-demo-summary"][content="true"]'),
 );
 let modules = [];
 let selectedId = "M04";
@@ -92,6 +112,204 @@ function showNotice(message) {
 function clearNotice() {
   noticeElement.textContent = "";
   noticeElement.hidden = true;
+}
+
+function classifySummaryWarnings(summary) {
+  const checks = Array.isArray(summary.checks) ? summary.checks : [];
+  const warnTests = Array.isArray(summary.dbt_run_summary?.warn_tests)
+    ? summary.dbt_run_summary.warn_tests
+    : [];
+  const dbtWarnedCount = Number(summary.dbt_run_summary?.warned ?? 0);
+  const warnChecks = checks.filter((check) => check.status === "WARN");
+  const unexpected = [];
+
+  for (const check of warnChecks) {
+    if (!KNOWN_FIXTURE_WARN_CHECKS.has(check.check_id)) {
+      unexpected.push(check.check_id);
+    } else if (check.check_id === "dbt_test_results") {
+      const unknownDbtTests = warnTests.filter((name) => !KNOWN_FIXTURE_DBT_WARN_TESTS.has(name));
+      if (unknownDbtTests.length > 0) {
+        unexpected.push(`dbt_test_results (${unknownDbtTests.join(", ")})`);
+      } else if (dbtWarnedCount === 0) {
+        unexpected.push("dbt_test_results");
+      }
+    }
+  }
+
+  if (
+    summary.warning_summary?.kind === "unexpected_warning" &&
+    Array.isArray(summary.warning_summary.unexpected_checks)
+  ) {
+    for (const extraName of summary.warning_summary.unexpected_checks) {
+      if (typeof extraName === "string" && extraName.trim() && !unexpected.includes(extraName)) {
+        unexpected.push(extraName);
+      }
+    }
+  }
+
+  if (unexpected.length > 0) {
+    return {
+      kind: "unexpected_warning",
+      note: `Fixture run reported an unexpected warning in check(s): ${unexpected.join(", ")}.`,
+    };
+  }
+  if (summary.overall_status === "WARN" || warnChecks.length > 0) {
+    return {
+      kind: "expected_fixture_warnings",
+      note: FIXTURE_INTENTIONAL_WARN_NOTE,
+    };
+  }
+  return { kind: "none", note: "" };
+}
+
+function makeSummaryCard(labelText, valueText, subText) {
+  const card = document.createElement("article");
+  card.className = "summary-card";
+  const label = document.createElement("span");
+  label.className = "summary-card-label";
+  label.textContent = labelText;
+  const value = document.createElement("strong");
+  value.textContent = valueText;
+  const sub = document.createElement("p");
+  sub.className = "summary-card-sub";
+  sub.textContent = subText;
+  card.append(label, value, sub);
+  return card;
+}
+
+function renderDemoSummaryFallback(message) {
+  if (!summaryElement) return;
+  summaryElement.hidden = false;
+  summaryElement.replaceChildren();
+
+  const heading = document.createElement("div");
+  heading.className = "section-heading";
+  const titleWrap = document.createElement("div");
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "eyebrow";
+  eyebrow.textContent = "DEMO / PIPELINE EVAL";
+  const title = document.createElement("h2");
+  title.textContent = "Pipeline Quality Summary";
+  titleWrap.append(eyebrow, title);
+
+  const badge = document.createElement("span");
+  badge.className = "summary-badge neutral";
+  badge.textContent = "UNBUNDLED";
+  heading.append(titleWrap, badge);
+
+  const panel = document.createElement("article");
+  panel.className = "panel summary-panel";
+  const statusLine = document.createElement("p");
+  statusLine.className = "summary-fallback";
+  statusLine.textContent = message;
+  const disclaimer = document.createElement("p");
+  disclaimer.className = "summary-disclaimer";
+  disclaimer.textContent = DEFAULT_SAMPLE_DISCLAIMER;
+  panel.append(statusLine, disclaimer);
+
+  summaryElement.append(heading, panel);
+}
+
+function renderDemoSummary(summary) {
+  if (!summaryElement) return;
+  summaryElement.hidden = false;
+  summaryElement.replaceChildren();
+
+  const heading = document.createElement("div");
+  heading.className = "section-heading";
+  const titleWrap = document.createElement("div");
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "eyebrow";
+  eyebrow.textContent = "DEMO / PIPELINE EVAL";
+  const title = document.createElement("h2");
+  title.textContent = "Pipeline Quality Summary";
+  titleWrap.append(eyebrow, title);
+
+  const badge = document.createElement("span");
+  badge.className = `summary-badge ${summary.overall_status.toLowerCase()}`;
+  badge.textContent = summary.overall_status;
+  heading.append(titleWrap, badge);
+
+  const panel = document.createElement("article");
+  panel.className = "panel summary-panel";
+
+  const meta = document.createElement("div");
+  meta.className = "summary-meta";
+  for (const [label, value] of [
+    ["Dataset", summary.dataset_label],
+    ["Generated (UTC)", summary.generated_at],
+    ["Commit", summary.commit_sha],
+  ]) {
+    const pill = document.createElement("span");
+    pill.className = "summary-meta-item";
+    const strong = document.createElement("strong");
+    strong.textContent = `${label}: `;
+    pill.append(strong, document.createTextNode(value));
+    meta.append(pill);
+  }
+
+  const raw = summary.raw_summary;
+  const wh = summary.warehouse_metrics;
+  const dbt = summary.dbt_run_summary;
+  const golden = summary.golden_set;
+  const metricsGrid = document.createElement("div");
+  metricsGrid.className = "summary-metrics";
+  metricsGrid.append(
+    makeSummaryCard(
+      "Raw -> Staging -> Mart",
+      `${raw.raw_nonempty_lines} -> ${wh.stg_row_count} -> ${wh.mart_row_count}`,
+      `${raw.raw_malformed_json_lines} malformed skipped`,
+    ),
+    makeSummaryCard(
+      "dbt Tests",
+      `${dbt.passed}/${dbt.total_tests} pass`,
+      `${dbt.warned} warn, ${dbt.failed + dbt.errored} fail`,
+    ),
+    makeSummaryCard(
+      "Golden Set",
+      `${golden.passed_cases}/${golden.total_cases} pass`,
+      `${wh.stg_distinct_set_id_count} distinct set_id(s)`,
+    ),
+    makeSummaryCard(
+      "Missing / Unparsed",
+      `${wh.missing_openfda_count} / ${wh.missing_warnings_count}`,
+      `openFDA / warnings (${wh.unparsed_effective_date_count} unparsed date)`,
+    ),
+  );
+
+  panel.append(meta, metricsGrid);
+
+  const warningState = classifySummaryWarnings(summary);
+  if (warningState.note) {
+    const warningNote = document.createElement("p");
+    warningNote.className = `summary-alert ${warningState.kind === "unexpected_warning" ? "unexpected" : "expected"}`;
+    warningNote.textContent = warningState.note;
+    panel.append(warningNote);
+  }
+
+  const checkList = document.createElement("ul");
+  checkList.className = "summary-checks";
+  for (const check of summary.checks || []) {
+    const row = document.createElement("li");
+    row.className = "summary-check-row";
+    const statusChip = document.createElement("span");
+    statusChip.className = `summary-check-status ${check.status.toLowerCase()}`;
+    statusChip.textContent = check.status;
+    const name = document.createElement("code");
+    name.textContent = check.check_id;
+    const msg = document.createElement("span");
+    msg.textContent = check.message;
+    row.append(statusChip, name, msg);
+    checkList.append(row);
+  }
+  panel.append(checkList);
+
+  const disclaimer = document.createElement("p");
+  disclaimer.className = "summary-disclaimer";
+  disclaimer.textContent = summary.disclaimer || DEFAULT_SAMPLE_DISCLAIMER;
+  panel.append(disclaimer);
+
+  summaryElement.append(heading, panel);
 }
 
 function currentStatus(module) {
@@ -442,6 +660,18 @@ async function initialize() {
   if (isDemoMode) {
     apiReady = false;
     statuses = {};
+    if (hasDemoSummary) {
+      try {
+        const response = await fetch(DEMO_SUMMARY_URL);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const summary = await response.json();
+        renderDemoSummary(summary);
+      } catch {
+        renderDemoSummaryFallback("Pipeline summary unavailable (failed to load bundled summary).");
+      }
+    } else {
+      renderDemoSummaryFallback("Pipeline summary not bundled for this build.");
+    }
   } else {
     try {
       const response = await fetch("/api/modules");
