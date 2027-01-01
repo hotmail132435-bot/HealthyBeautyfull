@@ -21,5 +21,7 @@ dbt/target
 dbt/logs
 dbt/.user.yml
 frontend/dist
+frontend/dist-demo
+.wrangler
 Screenshot*.png
 HealthBeauty*.html

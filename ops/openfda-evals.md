@@ -33,13 +33,13 @@ Exit codes: `0` on `PASS` or `WARN`; `1` on `FAIL` (reconciliation mismatch, `go
 
 ## 3. Run Automated Tests
 
-- Standard environment and CI `validate` job (`53/57` run without `duckdb`; `test_integration_duckdb_evals.py` and the DuckDB end-to-end test in `test_orchestration.py` are skipped with a reason):
+- Standard environment and CI `validate` job (skips `test_integration_duckdb_evals.py` and the DuckDB end-to-end test in `test_orchestration.py` cleanly when `duckdb` is absent):
 
 ```powershell
 py -m unittest discover -s tests -v
 ```
 
-- `.venv-dbt` / CI `dbt-evals` job (runs all `57` unit, orchestration, and DuckDB integration tests):
+- `.venv-dbt` / CI `dbt-evals` job (runs the full unit, orchestration, and DuckDB integration suite with `0` skipped):
 
 ```powershell
 .venv-dbt\Scripts\python.exe -m unittest discover -s tests -v

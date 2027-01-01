@@ -22,9 +22,13 @@
       <section class="stats" aria-label="Project overview">
         <article class="stat"><strong id="module-count">16</strong><span>roadmap modules</span></article>
         <article class="stat"><strong id="skill-count">22</strong><span>planned skills</span></article>
-        <article class="stat"><strong>8</strong><span>docs per module</span></article>
+        <article class="stat"><strong>8</strong><span>planned docs per module</span></article>
         <article class="stat"><strong id="active-count">0</strong><span>active modules</span><div class="progress"><i id="progress-bar"></i></div></article>
       </section>
+
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <section id="pipeline-summary" class="summary-section" aria-label="Pipeline Quality Summary" hidden></section>
 
       <section class="toolbar" aria-label="Filter modules">
         <div class="filters">
@@ -35,8 +39,6 @@
         </div>
         <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search module, skill, roadmap..." aria-label="Search module, skill, or roadmap" /></label>
       </section>
-
-      <p id="notice" class="notice" role="status" hidden></p>
 
       <section>
         <div class="section-heading"><div><p class="eyebrow">01 / ROADMAP</p><h2>Project Flow</h2></div><p class="muted">Select a module to inspect inputs, outputs, and docs.</p></div>
@@ -59,15 +61,20 @@
       <section>
         <div class="section-heading"><div><p class="eyebrow">04 / REPOSITORY</p><h2>Repository Layout</h2></div><p class="muted">Combines Python, Node.js, Docker, and GitHub Actions CI/CD.</p></div>
         <pre class="repo-tree"><b>healthbeauty/</b>
-├── <span class="tree-data">backend/</span>             Python API + SQLite
+├── <span class="tree-data">src/</span>                 Python pipeline (domain, application, infrastructure, interfaces)
+├── <span class="tree-data">backend/</span>             Python API + SQLite state
 ├── <span class="tree-ai">frontend/</span>            Node.js build + web UI
-├── data/                 Roadmap &amp; local runtime data
-├── dbt/                  raw → staging → marts
-├── docs/                 Architecture, modules, operations
-├── skills/               Workflows by track
-├── tests/                Python test suites
-├── Dockerfile            Multi-stage build
-├── compose.yaml          App container &amp; state volume
+├── dbt/                  DuckDB models (staging → marts) + data tests
+├── evals/                Data quality evals &amp; golden-set checks
+├── ops/                  Ingestion, evals, and orchestration runbooks
+├── scripts/              Node dev/build scripts &amp; orchestrator entrypoint
+├── docs/modules/M01/     Module docs (source-catalog.md; M00–M15 templates planned)
+├── skills/&lt;track&gt;/       Track READMEs &amp; meta placeholders (SKILL.md planned)
+├── tests/                Python unit, DuckDB eval &amp; API tests
+├── data/                 Runtime data, SQLite &amp; DuckDB (gitignored)
+├── Dockerfile            App multi-stage image
+├── Dockerfile.orchestrator Pipeline runner + supercronic image
+├── compose.yaml          App + orchestrator services &amp; state volume
 └── .github/workflows/    GitHub Actions CI/CD</pre>
       </section>
 
