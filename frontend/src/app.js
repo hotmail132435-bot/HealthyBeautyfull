@@ -5,7 +5,8 @@ const TRACKS = {
 };
 const STATUS_ORDER = ["draft", "active", "frozen"];
 const STATUS_LABELS = { draft: "Draft", active: "Active", frozen: "Frozen" };
-const META_SKILLS = ["module-doc-writer", "adr-writer"];
+const META_SKILLS = ["write-docs", "write-adr"];
+const EXISTING_MODULE_DOCS = new Set(["docs/modules/M01/source-catalog.md"]);
 const DEMO_SUMMARY_URL = "/pipeline-summary.json";
 const KNOWN_FIXTURE_WARN_CHECKS = new Set([
   "jsonl_reconciliation",
@@ -75,8 +76,9 @@ const ROOT_FILES = [
     group: "Shared structure",
     name: "docs/ · skills/",
     path: "docs/ and skills/",
-    summary: "Separates explanatory docs from execution procedures.",
-    details: "docs explains what and why; skills explains how. Each module links to its own docs and skills.",
+    summary: "Separates explanatory docs from execution procedures (mostly planned).",
+    details:
+      "docs/modules/M01/source-catalog.md exists today alongside skills/meta/ placeholders (write-docs, write-adr); other module docs and skills/<track>/<module-id>/ folders are planned.",
     audience: "Everyone",
   },
 ];
@@ -371,7 +373,7 @@ function renderLanes() {
       const bridge = document.createElement("div");
       bridge.className = "bridge";
       bridge.textContent = track === "data-engineering"
-        ? "↓ Data contracts DE ↔ AI · docs/01-architecture/data-contracts"
+        ? "↓ Data contracts DE ↔ AI · docs/01-architecture/data-contracts (planned)"
         : "↓ Verified outputs flow to analytics, serving, and operations";
       lanesElement.append(bridge);
     }
@@ -394,6 +396,10 @@ function paintLanes() {
   const activeCount = modules.filter((module) => currentStatus(module) === "active").length;
   $("#active-count").textContent = String(activeCount);
   $("#progress-bar").style.width = `${(activeCount / modules.length) * 100}%`;
+}
+
+function isExistingDocFile(module, file) {
+  return EXISTING_MODULE_DOCS.has(`docs/modules/${module.id}/${file}`);
 }
 
 function moduleDocFiles(module) {
@@ -442,7 +448,7 @@ function renderModuleDetail() {
   skills.className = "skill-tags";
   for (const skill of module.skills) {
     const code = document.createElement("code");
-    code.textContent = `skills/${skill}/SKILL.md`;
+    code.textContent = `skills/${module.track}/${module.id}/ (${skill}, planned)`;
     skills.append(code);
   }
   const statusRow = document.createElement("div");
@@ -471,12 +477,14 @@ function renderModuleDetail() {
 }
 
 function renderDocTree(module) {
-  const files = moduleDocFiles(module);
+  const allFiles = [...moduleDocFiles(module), ...module.docs];
   const lines = [
-    `docs/modules/${module.id}-${module.slug}/`,
-    ...files.map((file, index) => `${index === files.length - 1 ? "└── " : "├── "}${file}`),
-    "└── notes/",
-    ...module.docs.map((file, index) => `    ${index === module.docs.length - 1 ? "└── " : "├── "}${file}`),
+    `docs/modules/${module.id}/`,
+    ...allFiles.map((file, index) => {
+      const branch = index === allFiles.length - 1 ? "└── " : "├── ";
+      const suffix = isExistingDocFile(module, file) ? "" : " (planned)";
+      return `${branch}${file}${suffix}`;
+    }),
   ];
   treeElement.textContent = lines.join("\n");
 }
@@ -526,10 +534,10 @@ function renderSkills() {
   }
   skillsByTrack.meta = META_SKILLS.map((skill) => ({ skill, module: modules.find((item) => item.id === "M00") }));
   const labels = {
-    "data-engineering": "data-engineering/ · 7 skills",
-    "ai-engineering": "ai-engineering/ · 8 skills",
-    shared: "shared/ · 5 skills",
-    meta: "meta/ · 2 skills",
+    "data-engineering": "skills/data-engineering/ · 7 planned skills",
+    "ai-engineering": "skills/ai-engineering/ · 8 planned skills",
+    shared: "skills/shared/ · 5 planned skills",
+    meta: "skills/meta/ · 2 placeholder skills (planned)",
   };
   for (const track of Object.keys(skillsByTrack)) {
     const group = document.createElement("article");
@@ -544,7 +552,7 @@ function renderSkills() {
       button.type = "button";
       button.append(document.createTextNode(`${skill} `));
       const marker = document.createElement("small");
-      marker.textContent = module.id;
+      marker.textContent = track === "meta" ? "meta · planned" : `${module.id} · planned`;
       button.append(marker);
       button.addEventListener("click", () => selectModule(module.id));
       items.append(button);
@@ -556,16 +564,24 @@ function renderSkills() {
 
 function moduleFileItems(module) {
   const title = `Module: ${module.id} · ${module.slug}`;
-  return [
+  const primaryDoc = module.docs.find((file) => isExistingDocFile(module, file)) || module.docs[0];
+  const formattedDocs = module.docs.map((file) =>
+    isExistingDocFile(module, file) ? file : `${file} (planned)`,
+  );
+  const items = [
     { group: title, name: "README.md", path: "README.md", summary: "Module overview page.", details: "Documents goals, in-scope and out-of-scope boundaries, status, and owners.", audience: "Everyone" },
     { group: title, name: "spec.md", path: "spec.md", summary: "Business specification.", details: "Describes requirements, inputs/outputs, and rules. Source of truth for domain logic.", audience: "Module builders" },
     { group: title, name: "data-contract.md / prompt-contract.md", path: module.track === "ai-engineering" ? "prompt-contract.md" : "data-contract.md", summary: "Input/output contract with adjacent modules.", details: module.track === "ai-engineering" ? "Defines versioned prompts and output JSON schemas." : "Defines schemas, keys, and freshness SLAs.", audience: "Adjacent modules" },
     { group: title, name: "decisions.md", path: "decisions.md", summary: "Module decisions.", details: "Records choices, alternatives considered, and rationale. Major choices become architecture ADRs.", audience: "Reviewers" },
     { group: title, name: "runbook.md", path: "runbook.md", summary: "Operations runbook.", details: "Instructions for running, error handling, backfill, and rollback.", audience: "Operators" },
     { group: title, name: "test-plan.md / eval-plan.md", path: module.track === "ai-engineering" ? "eval-plan.md" : "test-plan.md", summary: "Verification plan.", details: module.track === "ai-engineering" ? "Golden sets, evaluation metrics, and merge gate thresholds." : "Unit/integration tests, data tests, and freshness checks.", audience: "CI and reviewers" },
-    { group: title, name: "skills.md", path: "skills.md", summary: "Skill list for the module.", details: `Links to ${module.skills.join(", ")}; does not duplicate business rules from spec.md.`, audience: "Agents and humans" },
-    { group: title, name: "notes/", path: "notes/", summary: "Module-specific documentation.", details: `Includes ${module.docs.join(", ")}.`, audience: "Module contributors" },
+    { group: title, name: "skills.md", path: "skills.md", summary: "Skill list for the module.", details: `Links to skills/${module.track}/${module.id}/ (${module.skills.join(", ")}, planned); does not duplicate business rules from spec.md.`, audience: "Agents and humans" },
+    { group: title, name: "module docs", path: primaryDoc, summary: "Module-specific documentation.", details: `Includes ${formattedDocs.join(", ")}.`, audience: "Module contributors" },
   ];
+  return items.map((item) => ({
+    ...item,
+    planned: !isExistingDocFile(module, item.path),
+  }));
 }
 
 function getFileItems() {
@@ -607,7 +623,7 @@ function renderFileInfo() {
   heading.textContent = item.name;
   const path = document.createElement("code");
   path.textContent = item.group.startsWith("Module:")
-    ? `docs/modules/${selectedModule().id}-${selectedModule().slug}/${item.path}`
+    ? `docs/modules/${selectedModule().id}/${item.path}${item.planned ? " (planned)" : ""}`
     : item.path;
   const definition = document.createElement("dl");
   for (const [term, description] of [["Summary", item.summary], ["Details", item.details], ["Audience", item.audience]]) {

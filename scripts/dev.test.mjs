@@ -360,15 +360,63 @@ test("Structure Guide updates file details for every clicked item", async () => 
     assert.deepEqual(pressedLabels, [label]);
   }
 
+  const moduleM01 = document
+    .querySelectorAll(".module-node")
+    .find((node) => node.dataset.id === "M01");
+  assert.ok(moduleM01, "Expected M01 module node");
+  moduleM01.listeners.click();
+  const m01DetailText = collectNodeText(byId["module-detail"]);
+  assert.match(m01DetailText, /skills\/data-engineering\/M01\//);
+  assert.match(m01DetailText, /\bplanned\b/i);
+  const m01TreeLines = byId["doc-tree"].textContent.split("\n");
+  assert.equal(m01TreeLines[0], "docs/modules/M01/");
+  assert.ok(!m01TreeLines.some((line) => line.includes("notes/")));
+  assert.ok(m01TreeLines.some((line) => line.endsWith("source-catalog.md") && !line.includes("planned")));
+  assert.ok(m01TreeLines.some((line) => line.includes("spec.md (planned)")));
+
+  const m01TopicButton = getFileButtons().find((item) => item.textContent === "module docs");
+  assert.ok(m01TopicButton, "Expected module docs button in Structure Guide");
+  m01TopicButton.listeners.click();
+  assert.equal(byId["file-detail"].children[1].textContent, "docs/modules/M01/source-catalog.md");
+
   const moduleM08 = document
     .querySelectorAll(".module-node")
     .find((node) => node.dataset.id === "M08");
   assert.ok(moduleM08, "Expected M08 module node");
   moduleM08.listeners.click();
+  const m08DetailText = collectNodeText(byId["module-detail"]);
+  assert.match(m08DetailText, /skills\/ai-engineering\/M08\//);
+  assert.match(m08DetailText, /\bplanned\b/i);
+  assert.equal(byId["doc-tree"].textContent.split("\n")[0], "docs/modules/M08/");
+
   const specButton = getFileButtons().find((item) => item.textContent === "spec.md");
   assert.ok(specButton, "Expected spec.md button in Structure Guide");
   specButton.listeners.click();
-  assert.equal(byId["file-detail"].children[1].textContent, "docs/modules/M08-llm-gateway/spec.md");
+  assert.equal(byId["file-detail"].children[1].textContent, "docs/modules/M08/spec.md (planned)");
+
+  const html = await readFile(path.join(frontendDir, "index.html"), "utf8");
+  const repoTreeMatch = html.match(/<pre class="repo-tree">([\s\S]*?)<\/pre>/);
+  assert.ok(repoTreeMatch, "Expected repo-tree block in frontend/index.html");
+  const repoTreeText = repoTreeMatch[1]
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+  for (const requiredEntry of [
+    "src/",
+    "backend/",
+    "frontend/",
+    "dbt/",
+    "evals/",
+    "ops/",
+    "scripts/",
+    "docs/modules/M01/",
+    "skills/<track>/",
+    "tests/",
+    "Dockerfile.orchestrator",
+  ]) {
+    assert.ok(repoTreeText.includes(requiredEntry), `Missing ${requiredEntry} in repo-tree`);
+  }
 });
 
 async function collectRelativeFiles(rootDir, prefix = "") {
