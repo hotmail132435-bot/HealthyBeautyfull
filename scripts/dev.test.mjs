@@ -210,6 +210,23 @@ test("dev server proxies /api requests to loopback upstream, handles 502, and re
   }
 });
 
+function makeClassList(element) {
+  const tokens = () =>
+    element._className ? element._className.trim().split(/\s+/).filter(Boolean) : [];
+  return {
+    contains(name) {
+      return tokens().includes(name);
+    },
+    toggle(name, force) {
+      const set = new Set(tokens());
+      const shouldAdd = force === undefined ? !set.has(name) : Boolean(force);
+      if (shouldAdd) set.add(name);
+      else set.delete(name);
+      element._className = [...set].join(" ");
+    },
+  };
+}
+
 function createDomStub({ demoMode = false, hasDemoSummary = false } = {}) {
   const nodesByTag = [];
   function makeElement(tagName = "div") {
@@ -222,9 +239,6 @@ function createDomStub({ demoMode = false, hasDemoSummary = false } = {}) {
       attributes: {},
       listeners: {},
       _text: "",
-      classList: {
-        toggle() {},
-      },
       get className() {
         return this._className;
       },
@@ -258,8 +272,15 @@ function createDomStub({ demoMode = false, hasDemoSummary = false } = {}) {
         this._text = String(value);
       },
     };
+    element.classList = makeClassList(element);
     nodesByTag.push(element);
     return element;
+  }
+
+  for (const filter of ["all", "data-engineering", "ai-engineering", "shared"]) {
+    const filterButton = makeElement("button");
+    filterButton.className = filter === "all" ? "filter selected" : "filter";
+    filterButton.dataset.filter = filter;
   }
 
   const byId = Object.fromEntries(
@@ -699,6 +720,7 @@ function collectNodeText(node) {
 function makeSampleDemoSummary({
   overallStatus = "WARN",
   warnTests = ["warn_malformed_raw_json_lines", "warn_unparsed_effective_time"],
+  unparsedEffectiveDateCount = 1,
   checks,
   warningSummary,
 } = {}) {
@@ -720,7 +742,7 @@ function makeSampleDemoSummary({
       mart_row_count: 11,
       missing_openfda_count: 3,
       missing_warnings_count: 3,
-      unparsed_effective_date_count: 1,
+      unparsed_effective_date_count: unparsedEffectiveDateCount,
     },
     dbt_run_summary: {
       found: true,
@@ -911,20 +933,35 @@ test("demo UI renders summary fallback, known WARN note, unexpected warning with
     return { ...stub, fetchCalls };
   }
 
-  // Case 1: built without --summary -> "summary not bundled"
+  // Case 1: built without --summary -> heading + subtitle + "summary not bundled"
   const unbundled = await runAppWithSummary({ hasDemoSummary: false });
   assert.equal(unbundled.byId["pipeline-summary"].hidden, false);
-  assert.match(collectNodeText(unbundled.byId["pipeline-summary"]), /summary not bundled/i);
+  const unbundledText = collectNodeText(unbundled.byId["pipeline-summary"]);
+  assert.match(unbundledText, /Pipeline Quality Summary/);
+  assert.match(unbundledText, /openFDA sample → dbt → quality checks, re-run on every merge to main\./);
+  assert.match(unbundledText, /summary not bundled/i);
   assert.deepEqual(unbundled.fetchCalls, [{ url: "/src/modules.json", method: "GET" }]);
 
-  // Case 2: known fixture WARN checks -> intentional malformed/fixture note, NOT "unexpected warning"
+  // Case 2: known fixture WARN checks -> heading above panel, Missing fields, WARN · expected, intentional note
   const knownWarn = await runAppWithSummary({
     hasDemoSummary: true,
     summaryPayload: makeSampleDemoSummary(),
   });
-  assert.equal(knownWarn.byId["pipeline-summary"].hidden, false);
-  const knownText = collectNodeText(knownWarn.byId["pipeline-summary"]);
-  assert.match(knownText, /\bWARN\b/);
+  const summarySection = knownWarn.byId["pipeline-summary"];
+  assert.equal(summarySection.hidden, false);
+  assert.equal(summarySection.children[0].className.includes("section-heading"), true);
+  assert.equal(summarySection.children[1].className.includes("summary-panel"), true);
+  assert.match(collectNodeText(summarySection.children[0]), /Pipeline Quality Summary/);
+  assert.match(
+    collectNodeText(summarySection.children[0]),
+    /openFDA sample → dbt → quality checks, re-run on every merge to main\./,
+  );
+  const knownText = collectNodeText(summarySection);
+  assert.match(knownText, /Missing fields/);
+  assert.match(knownText, /openfda: 3 of 11/);
+  assert.match(knownText, /warnings: 3 of 11/);
+  assert.match(knownText, /1 unparsed date\b/);
+  assert.doesNotMatch(knownText, /Missing \/ Unparsed/i);
   assert.match(knownText, /2027-01-01T15:55:00Z/);
   assert.match(knownText, /a810fd1/);
   assert.match(knownText, /openFDA/);
@@ -933,7 +970,36 @@ test("demo UI renders summary fallback, known WARN note, unexpected warning with
   assert.match(knownText, /malformed/i);
   assert.doesNotMatch(knownText, /unexpected warning/i);
 
-  // Case 3: unexpected WARN check -> shows "unexpected warning" with check name
+  const knownRows = knownWarn.document.querySelectorAll(".summary-check-row");
+  const findRowByCheckId = (rows, checkId) =>
+    rows.find((row) => collectNodeText(row).includes(checkId));
+  for (const checkId of [
+    "jsonl_reconciliation",
+    "missing_openfda_rate",
+    "missing_warnings_rate",
+    "unparsed_effective_date_rate",
+    "dbt_test_results",
+  ]) {
+    const row = findRowByCheckId(knownRows, checkId);
+    assert.ok(row, `Expected check row for ${checkId}`);
+    assert.equal(row.children[0].textContent, "WARN · expected");
+    assert.equal(row.children[0].classList.contains("warn-expected"), true);
+    assert.equal(row.children[0].classList.contains("warn-unexpected"), false);
+  }
+
+  // Pluralization check for 0 and 2 unparsed dates
+  const zeroUnparsed = await runAppWithSummary({
+    hasDemoSummary: true,
+    summaryPayload: makeSampleDemoSummary({ unparsedEffectiveDateCount: 0 }),
+  });
+  assert.match(collectNodeText(zeroUnparsed.byId["pipeline-summary"]), /0 unparsed dates\b/);
+  const twoUnparsed = await runAppWithSummary({
+    hasDemoSummary: true,
+    summaryPayload: makeSampleDemoSummary({ unparsedEffectiveDateCount: 2 }),
+  });
+  assert.match(collectNodeText(twoUnparsed.byId["pipeline-summary"]), /2 unparsed dates\b/);
+
+  // Case 3: unexpected WARN check -> shows "WARN" (prominent), while known checks keep "WARN · expected"
   const unexpectedSummary = makeSampleDemoSummary({
     checks: [
       ...makeSampleDemoSummary().checks,
@@ -958,8 +1024,17 @@ test("demo UI renders summary fallback, known WARN note, unexpected warning with
   assert.match(unexpectedText, /unexpected warning/i);
   assert.match(unexpectedText, /unexpected_schema_drift/);
   assert.doesNotMatch(unexpectedText, /intentionally includes malformed/i);
+  const unexpectedRows = unexpectedWarn.document.querySelectorAll(".summary-check-row");
+  const extraWarnRow = findRowByCheckId(unexpectedRows, "unexpected_schema_drift");
+  assert.ok(extraWarnRow, "Expected row for unexpected_schema_drift");
+  assert.equal(extraWarnRow.children[0].textContent, "WARN");
+  assert.equal(extraWarnRow.children[0].classList.contains("warn-unexpected"), true);
+  assert.equal(extraWarnRow.children[0].classList.contains("warn-expected"), false);
+  const knownInMixedRow = findRowByCheckId(unexpectedRows, "missing_openfda_rate");
+  assert.equal(knownInMixedRow.children[0].textContent, "WARN · expected");
+  assert.equal(knownInMixedRow.children[0].classList.contains("warn-expected"), true);
 
-  // Case 4: UI checks warn_tests allowlist directly even if warning_summary was stale
+  // Case 4: UI checks warn_tests allowlist directly -> dbt_test_results renders prominent "WARN"
   const unexpectedDbtWarn = await runAppWithSummary({
     hasDemoSummary: true,
     summaryPayload: makeSampleDemoSummary({
@@ -970,6 +1045,10 @@ test("demo UI renders summary fallback, known WARN note, unexpected warning with
   assert.match(unexpectedDbtText, /unexpected warning/i);
   assert.match(unexpectedDbtText, /warn_unexpected_drift/);
   assert.doesNotMatch(unexpectedDbtText, /intentionally includes malformed/i);
+  const dbtMixedRows = unexpectedDbtWarn.document.querySelectorAll(".summary-check-row");
+  const dbtRow = findRowByCheckId(dbtMixedRows, "dbt_test_results");
+  assert.equal(dbtRow.children[0].textContent, "WARN");
+  assert.equal(dbtRow.children[0].classList.contains("warn-unexpected"), true);
 
   // Case 5: bundled summary fetch returns 500 -> graceful fallback, modules still render
   const failedFetch = await runAppWithSummary({
@@ -979,4 +1058,84 @@ test("demo UI renders summary fallback, known WARN note, unexpected warning with
   assert.equal(failedFetch.byId["pipeline-summary"].hidden, false);
   assert.match(collectNodeText(failedFetch.byId["pipeline-summary"]), /unavailable/i);
   assert.equal(failedFetch.byId.notice.hidden, true);
+});
+
+test("toolbar sits directly above Roadmap and filters/search work in both local and demo modes", async () => {
+  const [html, css, appCode, modulesJson] = await Promise.all([
+    readFile(path.join(frontendDir, "index.html"), "utf8"),
+    readFile(path.join(frontendDir, "style.css"), "utf8"),
+    readFile(path.join(frontendDir, "src/app.js"), "utf8"),
+    readFile(path.join(frontendDir, "src/modules.json"), "utf8"),
+  ]);
+  const modules = JSON.parse(modulesJson);
+
+  const statsPos = html.indexOf('class="stats"');
+  const summaryPos = html.indexOf('id="pipeline-summary"');
+  const toolbarPos = html.indexOf('class="toolbar"');
+  const roadmapPos = html.indexOf("01 / ROADMAP");
+  assert.ok(statsPos >= 0 && summaryPos > statsPos, "Expected #pipeline-summary after .stats");
+  assert.ok(toolbarPos > summaryPos, "Expected .toolbar after #pipeline-summary");
+  assert.ok(roadmapPos > toolbarPos, "Expected 01 / ROADMAP directly after .toolbar");
+
+  // Narrow 375px and badge-column safeguards in CSS
+  assert.match(css, /\.toolbar\s*\+\s*section\s*\{/);
+  assert.match(css, /@media\s*\(max-width:\s*760px\)/);
+  assert.match(css, /\.summary-check-row\s*\{[^}]*minmax\(0,\s*1fr\)/);
+
+  for (const demoMode of [false, true]) {
+    const stub = createDomStub({ demoMode, hasDemoSummary: demoMode });
+    vm.runInNewContext(appCode, {
+      document: stub.document,
+      localStorage: { getItem: () => null, setItem: () => {} },
+      fetch: async (url) => {
+        if (url === "/src/modules.json") {
+          return { ok: true, status: 200, json: async () => modules };
+        }
+        if (url === "/api/modules") {
+          return { ok: true, status: 200, json: async () => ({ statuses: {} }) };
+        }
+        if (url === "/pipeline-summary.json") {
+          return { ok: true, status: 200, json: async () => makeSampleDemoSummary() };
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      },
+      console,
+      String,
+      Number,
+      Object,
+      Array,
+      Set,
+      JSON,
+      Error,
+    });
+    for (let tick = 0; tick < 25; tick += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    const filterButtons = stub.document.querySelectorAll(".filter");
+    const moduleNodes = stub.document.querySelectorAll(".module-node");
+    assert.equal(filterButtons.length, 4);
+    assert.equal(moduleNodes.length, 16);
+
+    const aiFilter = filterButtons.find((btn) => btn.dataset.filter === "ai-engineering");
+    aiFilter.listeners.click();
+    const visibleAfterAiFilter = moduleNodes
+      .filter((node) => !node.classList.contains("dimmed"))
+      .map((node) => node.dataset.id);
+    assert.deepEqual(visibleAfterAiFilter, ["M08", "M09", "M10", "M11"]);
+
+    const allFilter = filterButtons.find((btn) => btn.dataset.filter === "all");
+    allFilter.listeners.click();
+    stub.byId.search.listeners.input({ target: { value: "M01" } });
+    const visibleAfterSearch = moduleNodes
+      .filter((node) => !node.classList.contains("dimmed"))
+      .map((node) => node.dataset.id);
+    assert.deepEqual(visibleAfterSearch, ["M01"]);
+
+    stub.byId.search.listeners.input({ target: { value: "" } });
+    assert.equal(
+      moduleNodes.filter((node) => !node.classList.contains("dimmed")).length,
+      16,
+    );
+  }
 });

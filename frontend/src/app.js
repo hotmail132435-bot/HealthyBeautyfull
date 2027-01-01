@@ -19,6 +19,8 @@ const KNOWN_FIXTURE_DBT_WARN_TESTS = new Set([
   "warn_malformed_raw_json_lines",
   "warn_unparsed_effective_time",
 ]);
+const DEMO_SUMMARY_SUBTITLE =
+  "openFDA sample → dbt → quality checks, re-run on every merge to main.";
 const FIXTURE_INTENTIONAL_WARN_NOTE =
   "Fixture dataset intentionally includes malformed JSON and missing-field rows to verify pipeline checks.";
 const DEFAULT_SAMPLE_DISCLAIMER =
@@ -116,24 +118,53 @@ function clearNotice() {
   noticeElement.hidden = true;
 }
 
-function classifySummaryWarnings(summary) {
-  const checks = Array.isArray(summary.checks) ? summary.checks : [];
+function getUnexpectedDbtWarnTests(summary) {
   const warnTests = Array.isArray(summary.dbt_run_summary?.warn_tests)
     ? summary.dbt_run_summary.warn_tests
     : [];
-  const dbtWarnedCount = Number(summary.dbt_run_summary?.warned ?? 0);
+  return warnTests.filter((name) => !KNOWN_FIXTURE_DBT_WARN_TESTS.has(name));
+}
+
+function isExpectedWarnCheck(check, summary) {
+  if (!KNOWN_FIXTURE_WARN_CHECKS.has(check.check_id)) {
+    return false;
+  }
+  if (check.check_id === "dbt_test_results") {
+    const dbtWarnedCount = Number(summary.dbt_run_summary?.warned ?? 0);
+    if (dbtWarnedCount === 0 || getUnexpectedDbtWarnTests(summary).length > 0) {
+      return false;
+    }
+  }
+  if (
+    summary.warning_summary?.kind === "unexpected_warning" &&
+    Array.isArray(summary.warning_summary.unexpected_checks) &&
+    summary.warning_summary.unexpected_checks.some(
+      (entry) =>
+        typeof entry === "string" &&
+        (entry === check.check_id || entry.startsWith(`${check.check_id} (`)),
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function classifySummaryWarnings(summary) {
+  const checks = Array.isArray(summary.checks) ? summary.checks : [];
   const warnChecks = checks.filter((check) => check.status === "WARN");
   const unexpected = [];
 
   for (const check of warnChecks) {
-    if (!KNOWN_FIXTURE_WARN_CHECKS.has(check.check_id)) {
-      unexpected.push(check.check_id);
-    } else if (check.check_id === "dbt_test_results") {
-      const unknownDbtTests = warnTests.filter((name) => !KNOWN_FIXTURE_DBT_WARN_TESTS.has(name));
-      if (unknownDbtTests.length > 0) {
-        unexpected.push(`dbt_test_results (${unknownDbtTests.join(", ")})`);
-      } else if (dbtWarnedCount === 0) {
-        unexpected.push("dbt_test_results");
+    if (!isExpectedWarnCheck(check, summary)) {
+      if (check.check_id === "dbt_test_results") {
+        const unknownDbtTests = getUnexpectedDbtWarnTests(summary);
+        unexpected.push(
+          unknownDbtTests.length > 0
+            ? `dbt_test_results (${unknownDbtTests.join(", ")})`
+            : "dbt_test_results",
+        );
+      } else {
+        unexpected.push(check.check_id);
       }
     }
   }
@@ -164,18 +195,57 @@ function classifySummaryWarnings(summary) {
   return { kind: "none", note: "" };
 }
 
-function makeSummaryCard(labelText, valueText, subText) {
+function formatUnparsedDateCount(count) {
+  return `${count} unparsed ${count === 1 ? "date" : "dates"}`;
+}
+
+function makeSummaryHeading(badgeClass, badgeText) {
+  const heading = document.createElement("div");
+  heading.className = "section-heading summary-heading";
+  const titleWrap = document.createElement("div");
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "eyebrow";
+  eyebrow.textContent = "DEMO / PIPELINE EVAL";
+  const title = document.createElement("h2");
+  title.textContent = "Pipeline Quality Summary";
+  const subtitle = document.createElement("p");
+  subtitle.className = "muted summary-subtitle";
+  subtitle.textContent = DEMO_SUMMARY_SUBTITLE;
+  titleWrap.append(eyebrow, title, subtitle);
+
+  const badge = document.createElement("span");
+  badge.className = `summary-badge ${badgeClass}`;
+  badge.textContent = badgeText;
+  heading.append(titleWrap, badge);
+  return heading;
+}
+
+function makeSummaryCard(labelText, valueContent, subText) {
   const card = document.createElement("article");
   card.className = "summary-card";
   const label = document.createElement("span");
   label.className = "summary-card-label";
   label.textContent = labelText;
-  const value = document.createElement("strong");
-  value.textContent = valueText;
+  card.append(label);
+  if (Array.isArray(valueContent)) {
+    const lines = document.createElement("div");
+    lines.className = "summary-card-lines";
+    for (const lineText of valueContent) {
+      const line = document.createElement("strong");
+      line.className = "summary-card-line";
+      line.textContent = lineText;
+      lines.append(line);
+    }
+    card.append(lines);
+  } else {
+    const value = document.createElement("strong");
+    value.textContent = valueContent;
+    card.append(value);
+  }
   const sub = document.createElement("p");
   sub.className = "summary-card-sub";
   sub.textContent = subText;
-  card.append(label, value, sub);
+  card.append(sub);
   return card;
 }
 
@@ -184,20 +254,7 @@ function renderDemoSummaryFallback(message) {
   summaryElement.hidden = false;
   summaryElement.replaceChildren();
 
-  const heading = document.createElement("div");
-  heading.className = "section-heading";
-  const titleWrap = document.createElement("div");
-  const eyebrow = document.createElement("p");
-  eyebrow.className = "eyebrow";
-  eyebrow.textContent = "DEMO / PIPELINE EVAL";
-  const title = document.createElement("h2");
-  title.textContent = "Pipeline Quality Summary";
-  titleWrap.append(eyebrow, title);
-
-  const badge = document.createElement("span");
-  badge.className = "summary-badge neutral";
-  badge.textContent = "UNBUNDLED";
-  heading.append(titleWrap, badge);
+  const heading = makeSummaryHeading("neutral", "UNBUNDLED");
 
   const panel = document.createElement("article");
   panel.className = "panel summary-panel";
@@ -217,20 +274,7 @@ function renderDemoSummary(summary) {
   summaryElement.hidden = false;
   summaryElement.replaceChildren();
 
-  const heading = document.createElement("div");
-  heading.className = "section-heading";
-  const titleWrap = document.createElement("div");
-  const eyebrow = document.createElement("p");
-  eyebrow.className = "eyebrow";
-  eyebrow.textContent = "DEMO / PIPELINE EVAL";
-  const title = document.createElement("h2");
-  title.textContent = "Pipeline Quality Summary";
-  titleWrap.append(eyebrow, title);
-
-  const badge = document.createElement("span");
-  badge.className = `summary-badge ${summary.overall_status.toLowerCase()}`;
-  badge.textContent = summary.overall_status;
-  heading.append(titleWrap, badge);
+  const heading = makeSummaryHeading(summary.overall_status.toLowerCase(), summary.overall_status);
 
   const panel = document.createElement("article");
   panel.className = "panel summary-panel";
@@ -273,9 +317,12 @@ function renderDemoSummary(summary) {
       `${wh.stg_distinct_set_id_count} distinct set_id(s)`,
     ),
     makeSummaryCard(
-      "Missing / Unparsed",
-      `${wh.missing_openfda_count} / ${wh.missing_warnings_count}`,
-      `openFDA / warnings (${wh.unparsed_effective_date_count} unparsed date)`,
+      "Missing fields",
+      [
+        `openfda: ${wh.missing_openfda_count} of ${wh.mart_row_count}`,
+        `warnings: ${wh.missing_warnings_count} of ${wh.mart_row_count}`,
+      ],
+      formatUnparsedDateCount(wh.unparsed_effective_date_count),
     ),
   );
 
@@ -295,11 +342,18 @@ function renderDemoSummary(summary) {
     const row = document.createElement("li");
     row.className = "summary-check-row";
     const statusChip = document.createElement("span");
-    statusChip.className = `summary-check-status ${check.status.toLowerCase()}`;
-    statusChip.textContent = check.status;
+    if (check.status === "WARN") {
+      const expected = isExpectedWarnCheck(check, summary);
+      statusChip.className = `summary-check-status ${expected ? "warn-expected" : "warn-unexpected"}`;
+      statusChip.textContent = expected ? "WARN · expected" : "WARN";
+    } else {
+      statusChip.className = `summary-check-status ${check.status.toLowerCase()}`;
+      statusChip.textContent = check.status;
+    }
     const name = document.createElement("code");
     name.textContent = check.check_id;
     const msg = document.createElement("span");
+    msg.className = "summary-check-message";
     msg.textContent = check.message;
     row.append(statusChip, name, msg);
     checkList.append(row);
