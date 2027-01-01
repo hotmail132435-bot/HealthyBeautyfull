@@ -1,8 +1,6 @@
 # HealthBeauty
 
-[![HealthBeauty CI/CD](https://github.com/hotmail132435-bot/HealthyBeautyfull/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/hotmail132435-bot/HealthyBeautyfull/actions/workflows/ci-cd.yml)
-
-**Live demo:** _pending initial merge to `main` and Cloudflare Workers setup_ — see [ops/openfda-demo.md](ops/openfda-demo.md).
+[![HealthBeauty CI/CD](https://github.com/hotmail132435-bot/HealthyBeautyfull/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/hotmail132435-bot/HealthyBeautyfull/actions/workflows/ci-cd.yml) · **Live demo:** [https://healthbeauty-demo.vuthanhlong.workers.dev](https://healthbeauty-demo.vuthanhlong.workers.dev) ([setup runbook](ops/openfda-demo.md))
 
 HealthBeauty is a medical and skincare data engineering project built around two working components: an end-to-end `openFDA` drug product labeling vertical slice (`src/` ingestion -> `dbt-duckdb` transformations -> `evals/` data quality checks, automated via `M07` Docker orchestration with `supercronic` + `run-once`) and a 16-module roadmap tracker (`backend/` + `frontend/`). The data slice ingests public labeling records from the [openFDA Drug Product Labeling API](https://api.fda.gov/drug/label.json) under [openFDA Terms](https://open.fda.gov/terms/) (U.S. FDA open data for research and data pipelines; not for clinical or medical care decisions), stores immutable raw JSONL records with SHA-256 checksums, models them in DuckDB, and verifies reconciliation, completeness, freshness, and golden-set outputs.
 
