@@ -2,21 +2,27 @@
 
 [![HealthBeauty CI/CD](https://github.com/hotmail132435-bot/HealthyBeautyfull/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/hotmail132435-bot/HealthyBeautyfull/actions/workflows/ci-cd.yml)
 
-HealthBeauty is a medical and skincare data engineering project built around two working components: an end-to-end `openFDA` drug product labeling vertical slice (`src/` ingestion -> `dbt-duckdb` transformations -> `evals/` data quality checks) and a 16-module roadmap tracker (`backend/` + `frontend/`). The data slice ingests public labeling records from the [openFDA Drug Product Labeling API](https://api.fda.gov/drug/label.json) under [openFDA Terms](https://open.fda.gov/terms/) (U.S. FDA open data for research and data pipelines; not for clinical or medical care decisions), stores immutable raw JSONL records with SHA-256 checksums, models them in DuckDB, and verifies reconciliation, completeness, freshness, and golden-set outputs.
+HealthBeauty is a medical and skincare data engineering project built around two working components: an end-to-end `openFDA` drug product labeling vertical slice (`src/` ingestion -> `dbt-duckdb` transformations -> `evals/` data quality checks, automated via `M07` Docker orchestration with `supercronic` + `run-once`) and a 16-module roadmap tracker (`backend/` + `frontend/`). The data slice ingests public labeling records from the [openFDA Drug Product Labeling API](https://api.fda.gov/drug/label.json) under [openFDA Terms](https://open.fda.gov/terms/) (U.S. FDA open data for research and data pipelines; not for clinical or medical care decisions), stores immutable raw JSONL records with SHA-256 checksums, models them in DuckDB, and verifies reconciliation, completeness, freshness, and golden-set outputs.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
+    CRON["supercronic v0.2.52<br/>0 20 * * 1 (Asia/Ho_Chi_Minh)"] --> ORCH["orchestrator run-once<br/>OS lock, retries, alerts"]
     API["openFDA Drug Label API<br/>(api.fda.gov/drug/label.json)"] --> SRC["src/ M01-M02 Ingestion<br/>governance gate, rate limiter, retry"]
+    ORCH --> SRC
     SRC --> RAW["data/raw/openfda_drug_label/<br/>records.jsonl + index.json + manifests"]
     FIX["tests/fixtures/<br/>openfda_dbt_sample.jsonl"] -. "default dbt var" .-> STG
+    ORCH --> STG
     RAW -- "--vars raw_records_path" --> STG["dbt staging (DuckDB view)<br/>stg_openfda_drug_labels"]
     STG --> MART["dbt mart (DuckDB table)<br/>mart_drug_labels"]
     MART --> DBTTEST["dbt test<br/>schema + 6 singular tests"]
-    RAW --> EVAL["evals.data_quality<br/>reconciliation, rates, freshness, golden set"]
+    RAW --> EVAL["evals.data_quality --strict<br/>reconciliation, rates, freshness, golden set"]
     MART --> EVAL
+    ORCH --> EVAL
     DBTTEST -- "dbt/target/run_results.json" --> EVAL
+    ORCH --> OPS["data/ops/<br/>logs, alerts, eval JSON"]
+    EVAL --> OPS
 ```
 
 Alongside the `openFDA` data slice, `backend/server.py` serves a Python + SQLite roadmap API (`/api/modules`, `/api/health`) and static frontend assets from `frontend/dist/`.
@@ -77,8 +83,9 @@ erDiagram
 
 - `Python 3.13+` (tested locally on `3.15.3` for app/ingestion and `3.13.17` for `.venv-dbt` because `dbt-duckdb` targets Python `<= 3.13`)
 - `Node.js 22+` (for frontend build, dev proxy, and Biome lint)
-- `Docker` (optional, for containerized Project Map execution)
+- `Docker` (optional, for containerized Project Map execution and `M07` scheduled `orchestrator` service under `--profile pipeline`)
 - Optional `OPENFDA_API_KEY` environment variable (raises daily openFDA limit from `1,000` to `120,000` requests/day; never committed or logged)
+- Optional `ALERT_WEBHOOK_URL` environment variable (`https://` URL for `FAILED` pipeline alerts in `M07`; disabled by default and never written to logs or alert files)
 
 ### 1. Install Dev Linters & Frontend Tools
 
@@ -99,7 +106,7 @@ py -m src.interfaces.cli sources show openfda_drug_label
 py -m src.interfaces.cli ingest --source openfda_drug_label --limit 100
 ```
 
-Outputs are written to gitignored `data/raw/openfda_drug_label/` (`records.jsonl`, `index.json`, `manifests/*.json`). Re-running skips existing `(set_id, version)` pairs (`records_written = 0`) and raises an error if content hashes conflict. See [ops/openfda-ingestion.md](ops/openfda-ingestion.md).
+Outputs are written to gitignored `data/raw/openfda_drug_label/` (`records.jsonl`, `index.json`, `manifests/*.json`). Optional flags `--sort` (`effective_time:desc`, `effective_time:asc`) and `--http-max-attempts` (`1`–`5`, default `3`) control sorting and HTTP retries. Re-running skips existing `(set_id, version)` pairs (`records_written = 0`) and raises an error if content hashes conflict. See [ops/openfda-ingestion.md](ops/openfda-ingestion.md).
 
 ### 3. Build & Test `dbt` Models in DuckDB (`dbt/`)
 
@@ -138,7 +145,28 @@ Then rebuild from the `records.jsonl` ingested in step 2 and check it:
 
 Expected exit code is `0` for `PASS` or `WARN` (e.g. non-zero missing metadata rates or the intentional malformed fixture line) and `1` for `FAIL` (count mismatch, golden-set mismatch, failed/errored/skipped dbt tests, DuckDB read errors, or unexecuted dbt tests when `--strict` is passed). Under `--strict`, intentional fixture warnings and missingness thresholds remain `WARN` (exit `0`), while missing `run_results.json`, `dbt compile`, partial unexecuted test nodes, or `0` recorded tests return `FAIL` (exit `1`). See [ops/openfda-evals.md](ops/openfda-evals.md).
 
-### 5. Run the Project Map Web App (`backend/` + `frontend/`)
+### 5. Run Scheduled Orchestration in Docker (`M07`, Optional)
+
+Copy `.env.example` to `.env` if setting optional `OPENFDA_API_KEY`, `ORCH_SCHEDULE_CRON` (default `0 20 * * 1`, Mondays `20:00` `Asia/Ho_Chi_Minh`), or `ALERT_WEBHOOK_URL`:
+
+```powershell
+Copy-Item .env.example .env
+docker compose --profile pipeline config
+docker compose --profile pipeline build orchestrator
+```
+
+Run one isolated fixture pass (`--fixture`) or a live catch-up pass (`sort=effective_time:desc`, `--limit 100`), or start the background scheduler:
+
+```powershell
+docker compose --profile pipeline run --rm orchestrator run-once --fixture
+docker compose --profile pipeline run --rm orchestrator run-once
+docker compose --profile pipeline up -d orchestrator
+docker compose --profile pipeline logs -f orchestrator
+```
+
+Outputs (`logs/*.json`, `alerts/*_alert.json`, `evals/latest_openfda_eval.json`) appear on the host under `./data/ops/`, while `data/raw`, `data/warehouse`, and `dbt/target` stay in Docker named volumes. Note: `supercronic` does not automatically catch up missed runs if Docker Desktop or Windows was off at the scheduled minute (run `run-once` manually to catch up), and do not run host `.venv-dbt` commands concurrently against the container's warehouse. See [ops/openfda-orchestration.md](ops/openfda-orchestration.md).
+
+### 6. Run the Project Map Web App (`backend/` + `frontend/`)
 
 Build the static frontend and run backend + dev proxy in two terminals:
 
@@ -159,11 +187,11 @@ Roadmap module statuses in [modules.json](frontend/src/modules.json):
 
 | Status | Definition | Modules |
 |---|---|---|
-| `draft` | No code implemented yet | `M07`–`M15` (`9`) |
-| `active` | Runnable code with tests; under active development | `M00`–`M06` (`7`) |
+| `draft` | No code implemented yet | `M08`–`M15` (`8`) |
+| `active` | Runnable code with tests; under active development | `M00`–`M07` (`8`) |
 | `frozen` | Complete and locked | — (`0`) |
 
-### 6. Run Tests & Linters
+### 7. Run Tests & Linters
 
 ```powershell
 py -m unittest discover -s tests -v
@@ -176,11 +204,12 @@ npm run lint
 
 ## Data Quality & Verification Summary
 
-- **Python & Node test suites:** `42` Python tests (`9` stdlib eval tests in `tests/test_evals.py`, `3` DuckDB integration tests in `tests/test_integration_duckdb_evals.py` skipped cleanly when `duckdb` is absent, `30` across governance, ingestion, CLI, and server API) and `6` Node tests (`scripts/data.test.mjs`, `scripts/dev.test.mjs`).
+- **Python & Node test suites:** `57` Python tests (`9` stdlib eval tests in `tests/test_evals.py`, `3` DuckDB integration tests in `tests/test_integration_duckdb_evals.py`, `12` orchestration tests in `tests/test_orchestration.py` with `1` DuckDB end-to-end test skipped cleanly when `duckdb` is absent, and `33` across governance, ingestion, CLI, and server API) and `6` Node tests (`scripts/data.test.mjs`, `scripts/dev.test.mjs`).
 - **`dbt` tests:** `43` checks per run (`37` schema tests across `stg_openfda_drug_labels` and `mart_drug_labels` + `6` singular tests checking distinct `set_id` counts, latest version selection, non-blank mart slices, zero leaked `api_key` values in `source_url`, malformed JSON line warnings, and unparsed `effective_time` warnings).
 - **Latest observed `evals.data_quality` measurements:**
   - **Offline fixture** (`tests/fixtures/openfda_dbt_sample.jsonl`): `14` non-empty lines -> `13` valid JSON (`1` malformed line skipped with warning) -> `13` staging rows -> `11` mart rows, `8/8` golden-set cases `PASS`, `41` dbt pass / `2` dbt warn.
-  - **Live `openFDA` sample** (`data/raw/openfda_drug_label/records.jsonl`, `100` labels ingested `2026-12-22`): `100` JSONL -> `100` staging -> `100` mart (`0` malformed lines, `0` unparsed `effective_date`), `70/100 (70.0%)` missing `openfda` metadata (`WARN`), `18/100 (18.0%)` missing `warnings` (`WARN`), freshness age `0d` when measured on `2026-12-22` (`<= 30d` threshold), `43/43` dbt tests `PASS`.
+  - **Live `openFDA` sample (local host, `2026-12-22`):** `data/raw/openfda_drug_label/records.jsonl` (`100` labels) -> `100` staging -> `100` mart (`0` malformed lines, `0` unparsed `effective_date`), `70/100 (70.0%)` missing `openfda` metadata (`WARN`), `18/100 (18.0%)` missing `warnings` (`WARN`), freshness `latest_ingest_date=2026-12-22` (`age=10d` when queried `2027-01-01`, `<= 30d` threshold), `43/43` dbt tests `PASS`.
+  - **Live `openFDA` sample via `M07` Docker `orchestrator run-once` (`2026-12-30`, `sort=effective_time:desc`):** `100` new labels ingested -> `100` staging -> `100` mart (`4/100` `4.0%` missing `openfda`, `13/100` `13.0%` missing `warnings`, `0/100` unparsed `effective_date`, `43/43` dbt tests `PASS`, `41.619s`).
 
 ## CI/CD Pipeline
 
@@ -188,8 +217,8 @@ npm run lint
 
 ```mermaid
 flowchart LR
-    TRIG["PR / push (main, v*) / dispatch"] --> VAL["validate<br/>ruff, biome lint, stdlib tests (39/42),<br/>npm test & build, docker build"]
-    TRIG --> DBT["dbt-evals<br/>42 tests (incl. DuckDB),<br/>dbt build, evals --fixture --strict"]
+    TRIG["PR / push (main, v*) / dispatch"] --> VAL["validate<br/>ruff, biome lint, stdlib tests (53/57),<br/>npm test & build, docker build"]
+    TRIG --> DBT["dbt-evals<br/>57 tests (incl. DuckDB),<br/>dbt build, evals --fixture --strict"]
     VAL --> PUB["publish (push to main / v*)<br/>push image to ghcr.io"]
     DBT --> PUB
 ```
@@ -200,19 +229,22 @@ flowchart LR
 - **`payload JSON` + `ignore_errors=true` in staging instead of inferred structs:** Prevents schema-inference failures when `openfda: {}` is empty and avoids pipeline crashes on corrupted JSONL lines, while pairing with a dbt `warn` test and Python JSONL reconciliation so skipped lines stay visible.
 - **SCD Type 1 mart (`mart_drug_labels`) instead of a Type 2 history table:** Keeps `1` row per `set_id` with `label_version_count` for fast downstream lookup and evals, while raw JSONL and `stg_openfda_drug_labels` retain all historical versions.
 - **Isolated `.venv-dbt` alongside standard Python tests:** Keeps the core Python suite dependency-free so the CI `validate` job runs stdlib tests without DuckDB, while the CI `dbt-evals` job (and `.venv-dbt` locally) installs `dbt/requirements.txt` to run DuckDB SQL integration tests, `dbt build`, and `evals.data_quality --fixture --strict`.
+- **`supercronic` (`v0.2.52`) + single `run-once` Python runner with OS `flock` instead of Airflow:** Keeps container resource overhead small on Windows Docker Desktop (`profiles: ["pipeline"]`), prevents overlapping HTTP/orchestrator retries (`--http-max-attempts 1`, max `3` API attempts/request), isolates raw/DuckDB data in named volumes while bind-mounting `./data/ops/`, and trades off automatic missed-run catchup when Docker is stopped.
 
 ## Limits & Next Steps
 
-- Only the first `openFDA` vertical slice (`M01`–`M06` foundation) and the Project Map app are implemented; `M07` (`orchestration`), `M08`–`M11` (`llm-gateway`, `knowledge-retrieval`, `agents-tools`, `verification-evals`), `M12`–`M14` (`analytics-reasoning`, `serving`, `safety-compliance`), and additional sources (`PubMed`, `MedlinePlus`, `WHO`) remain unimplemented.
+- `M01`–`M07` (`openFDA` vertical slice + scheduled Docker orchestration) and the Project Map app are implemented; `M08`–`M11` (`llm-gateway`, `knowledge-retrieval`, `agents-tools`, `verification-evals`), `M12`–`M14` (`analytics-reasoning`, `serving`, `safety-compliance`), `M15` (`platform-ops`), and additional sources (`PubMed`, `MedlinePlus`, `WHO`) remain unimplemented.
 - CI runs offline against `tests/fixtures/openfda_dbt_sample.jsonl` in [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) without live `openFDA` API calls or secrets.
-- Next planned milestone: expand data orchestration (`M07`) or add RAG/LLM indexing (`M08`–`M09`) on top of `mart_drug_labels`.
+- `supercronic` does not run missed schedules after machine/Docker downtime; run `docker compose --profile pipeline run --rm orchestrator run-once` to catch up manually.
+- Next planned milestone: RAG/LLM indexing and gateway (`M08`–`M09`) on top of `mart_drug_labels`.
 
 ## Repository Layout
 
-- `src/`: `M01`–`M02` source governance catalog, `openFDA` connector, idempotent JSONL raw store, and CLI.
+- `src/`: `M01`–`M02` and `M07` source governance catalog, `openFDA` connector, idempotent JSONL raw store, OS run lock, pipeline orchestrator, and CLIs.
 - `dbt/`: `M03`–`M05` DuckDB models (`stg_openfda_drug_labels`, `mart_drug_labels`) and data tests.
 - `evals/`: `M06` Python data quality reconciliation, completeness, freshness, and golden-set verifier.
-- `ops/`: Local CLI runbooks (`openfda-ingestion.md`, `openfda-evals.md`).
-- `backend/`, `frontend/`, `scripts/`: Project Map API (SQLite), web UI, Node dev proxy, and static build scripts.
+- `ops/`: Local CLI and Docker orchestration runbooks (`openfda-ingestion.md`, `openfda-evals.md`, `openfda-orchestration.md`).
+- `backend/`, `frontend/`, `scripts/`: Project Map API (SQLite), web UI, Node dev proxy, static build scripts, and orchestrator container entrypoint.
+- `Dockerfile`, `Dockerfile.orchestrator`, `compose.yaml`, `.env.example`: Container definitions and Compose profile (`pipeline`) for Project Map and `M07` orchestration.
 - `tests/`: Python unit/integration suites and test fixtures (`tests/fixtures/`).
 - `docs/`, `skills/`: `M01` source catalog, planned docs layout, and skill catalog skeleton.

@@ -58,4 +58,4 @@ docker compose --profile pipeline run --rm orchestrator run-once
 | `WARN` | `0` | Pipeline succeeded; `evals --strict` returned `WARN` (expected on fixture/sparse live metadata) |
 | `SKIPPED_LOCKED` | `0` | Another run holds OS `flock`; warning logged to `stderr` and run log |
 | `FAILED` | `1` | Step failed after retries, timed out, or failed `evals --strict`; alert emitted |
-| Configuration error | `2` | Invalid CLI flag, env number, `ALERT_WEBHOOK_URL`, or invalid 5-field `ORCH_SCHEDULE_CRON` |
+| `CONFIG_ERROR` / Configuration error | `2` | Invalid CLI flag, env number, `ALERT_WEBHOOK_URL`, invalid 5-field `ORCH_SCHEDULE_CRON`, or missing `python`/`dbt` executable (preflight and launch `FileNotFoundError` write a log and alert before exiting) |
