@@ -394,6 +394,13 @@ test("Structure Guide updates file details for every clicked item", async () => 
   specButton.listeners.click();
   assert.equal(byId["file-detail"].children[1].textContent, "docs/modules/M08/spec.md (planned)");
 
+  const workflowsButton = getFileButtons().find((item) => item.textContent === ".github/workflows/");
+  assert.ok(workflowsButton, "Expected .github/workflows/ button in Structure Guide");
+  workflowsButton.listeners.click();
+  const workflowsDetailText = collectNodeText(byId["file-detail"]);
+  assert.match(workflowsDetailText, /dbt-evals/);
+  assert.match(workflowsDetailText, /deploy-demo/);
+
   const html = await readFile(path.join(frontendDir, "index.html"), "utf8");
   const repoTreeMatch = html.match(/<pre class="repo-tree">([\s\S]*?)<\/pre>/);
   assert.ok(repoTreeMatch, "Expected repo-tree block in frontend/index.html");

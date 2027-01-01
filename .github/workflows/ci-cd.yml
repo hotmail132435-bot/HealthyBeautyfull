@@ -163,7 +163,9 @@ jobs:
           let lastError;
           for (let attempt = 1; attempt <= 6; attempt += 1) {
             try {
-              const homeRes = await fetch(`${rawUrl}/`);
+              const homeRes = await fetch(`${rawUrl}/`, {
+                signal: AbortSignal.timeout(10000),
+              });
               if (homeRes.status !== 200) {
                 throw new Error(`GET / returned ${homeRes.status}, expected 200`);
               }
@@ -172,7 +174,9 @@ jobs:
                 throw new Error(`GET / missing expected content-security-policy header: ${csp}`);
               }
 
-              const summaryRes = await fetch(`${rawUrl}/pipeline-summary.json`);
+              const summaryRes = await fetch(`${rawUrl}/pipeline-summary.json`, {
+                signal: AbortSignal.timeout(10000),
+              });
               if (summaryRes.status !== 200) {
                 throw new Error(`GET /pipeline-summary.json returned ${summaryRes.status}, expected 200`);
               }
@@ -183,7 +187,9 @@ jobs:
                 );
               }
 
-              const apiRes = await fetch(`${rawUrl}/api/modules`);
+              const apiRes = await fetch(`${rawUrl}/api/modules`, {
+                signal: AbortSignal.timeout(10000),
+              });
               if (apiRes.status !== 404) {
                 throw new Error(`GET /api/modules returned ${apiRes.status}, expected 404`);
               }

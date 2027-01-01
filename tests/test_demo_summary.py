@@ -403,6 +403,69 @@ class DemoSummaryTests(unittest.TestCase):
             self.assertEqual(summary["warehouse_metrics"]["mart_row_count"], 11)
             self.assertNotIn("vars_raw_records_path", json.dumps(summary))
 
+    def test_direct_mode_returns_exit_1_when_overall_status_fails(self):
+        golden_doc = json.loads(GOLDEN_SET.read_text(encoding="utf-8"))
+        rows = {
+            case["set_id"]: {"set_id": case["set_id"], **case["expected"]}
+            for case in golden_doc["cases"]
+        }
+        metrics = WarehouseMetrics(
+            stg_row_count=13,
+            stg_distinct_set_id_count=11,
+            mart_row_count=11,
+            missing_openfda_count=3,
+            missing_warnings_count=3,
+            unparsed_effective_date_count=1,
+            latest_ingest_date=date(2026, 12, 22),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp = Path(tmp_dir)
+            missing_rr = tmp / "missing_run_results.json"
+            out_path = tmp / "fail-summary.json"
+            err = io.StringIO()
+            code = main(
+                [
+                    "--run-results",
+                    str(missing_rr),
+                    "--out",
+                    str(out_path),
+                    "--commit-sha",
+                    "8cda3ab",
+                    "--generated-at",
+                    "2027-01-01T15:55:00Z",
+                ],
+                stdout=io.StringIO(),
+                stderr=err,
+                reader_factory=lambda _db: _FakeWarehouseReader(metrics, rows),
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL", err.getvalue())
+            summary = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(summary["overall_status"], "FAIL")
+
+            eval_fail_json = tmp / "eval_fail.json"
+            eval_fail_json.write_text(
+                json.dumps(_sample_eval_report(overall_status="FAIL")),
+                encoding="utf-8",
+            )
+            convert_out = tmp / "converted-fail.json"
+            convert_code = main(
+                [
+                    "--eval-json",
+                    str(eval_fail_json),
+                    "--out",
+                    str(convert_out),
+                    "--commit-sha",
+                    "8cda3ab",
+                    "--generated-at",
+                    "2027-01-01T15:55:00Z",
+                ],
+                stdout=io.StringIO(),
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(convert_code, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -69,7 +69,7 @@ const ROOT_FILES = [
     name: ".github/workflows/",
     path: ".github/workflows/",
     summary: "CI/CD pipeline on GitHub Actions.",
-    details: "Runs Python tests, roadmap data checks, Node.js frontend build, and Docker image builds.",
+    details: "Runs validate (lint, stdlib Python & Node tests, frontend/Docker builds), dbt-evals (DuckDB tests, dbt build, strict evals), publish (GHCR), and deploy-demo (static Workers demo on main).",
     audience: "Contributors, operators",
   },
   {

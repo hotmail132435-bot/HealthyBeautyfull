@@ -349,6 +349,7 @@ def main(
     except SystemExit as exc:
         return int(exc.code) if isinstance(exc.code, int) else 2
 
+    direct_exit_code = 0
     try:
         if args.eval_json is not None:
             raw_text = args.eval_json.read_text(encoding="utf-8")
@@ -363,6 +364,7 @@ def main(
                 dataset_label="fixture",
                 strict=True,
             )
+            direct_exit_code = report.exit_code
             eval_report = report_to_dict(report)
 
         summary = build_demo_summary(
@@ -380,6 +382,12 @@ def main(
         args.out.write_text(rendered, encoding="utf-8")
     else:
         out.write(rendered)
+    if direct_exit_code != 0:
+        err.write(
+            f"Data quality evaluation returned overall_status={summary['overall_status']} "
+            f"(exit {direct_exit_code})\n"
+        )
+        return direct_exit_code
     return 0
 
 

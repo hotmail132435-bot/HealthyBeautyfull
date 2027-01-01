@@ -7,6 +7,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 WRANGLER_PATH = REPO_ROOT / "wrangler.jsonc"
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci-cd.yml"
 DEMO_RUNBOOK_PATH = REPO_ROOT / "ops" / "openfda-demo.md"
+EVALS_RUNBOOK_PATH = REPO_ROOT / "ops" / "openfda-evals.md"
 OPS_README_PATH = REPO_ROOT / "ops" / "README.md"
 ROOT_README_PATH = REPO_ROOT / "README.md"
 
@@ -89,6 +90,11 @@ class DemoDeployConfigTests(unittest.TestCase):
         ):
             self.assertIn(smoke_token, deploy_block)
 
+        fetch_calls = re.findall(r"await fetch\((.*?)\);", deploy_block, flags=re.DOTALL)
+        self.assertEqual(len(fetch_calls), 3)
+        for call in fetch_calls:
+            self.assertIn("AbortSignal.timeout(10000)", call)
+
     def test_runbook_and_readme_document_setup_without_hardcoded_test_counts(self):
         self.assertTrue(DEMO_RUNBOOK_PATH.is_file(), f"Missing {DEMO_RUNBOOK_PATH}")
         runbook = DEMO_RUNBOOK_PATH.read_text(encoding="utf-8")
@@ -106,6 +112,10 @@ class DemoDeployConfigTests(unittest.TestCase):
 
         ops_readme = OPS_README_PATH.read_text(encoding="utf-8")
         self.assertIn("openfda-demo.md", ops_readme)
+
+        evals_runbook = EVALS_RUNBOOK_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("53/57", evals_runbook)
+        self.assertNotIn("57 unit", evals_runbook)
 
         root_readme = ROOT_README_PATH.read_text(encoding="utf-8")
         self.assertIn("ops/openfda-demo.md", root_readme)
