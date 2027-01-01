@@ -107,8 +107,17 @@ class DemoDeployConfigTests(unittest.TestCase):
             "CLOUDFLARE_ACCOUNT_ID",
             "Rollback",
             "Revoke",
+            "Troubleshooting",
+            "7003",
+            "10000",
+            "9109",
+            "Re-run failed jobs",
         ):
             self.assertIn(expected, runbook)
+        self.assertIsNone(
+            re.search(r"\b[0-9a-f]{32}\b", runbook, flags=re.IGNORECASE),
+            "Runbook must not contain a real 32-hex Cloudflare Account ID",
+        )
 
         ops_readme = OPS_README_PATH.read_text(encoding="utf-8")
         self.assertIn("openfda-demo.md", ops_readme)
@@ -120,6 +129,8 @@ class DemoDeployConfigTests(unittest.TestCase):
         root_readme = ROOT_README_PATH.read_text(encoding="utf-8")
         self.assertIn("ops/openfda-demo.md", root_readme)
         self.assertIn("Live demo", root_readme)
+        self.assertIn("https://healthbeauty-demo.vuthanhlong.workers.dev", root_readme)
+        self.assertNotIn("pending initial merge", root_readme)
         self.assertIn("badge.svg", root_readme)
         self.assertNotIn("57 Python tests", root_readme)
         self.assertNotIn("53/57", root_readme)

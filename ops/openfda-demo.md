@@ -103,3 +103,14 @@ If `CLOUDFLARE_API_TOKEN` is suspected exposed:
 3. Inspect **Workers & Pages** -> **`healthbeauty-demo`** -> **Deployments** and GitHub Actions run history for unexpected deployments during the exposure window; roll back via Section 5 if needed.
 4. Create a fresh scoped token following Section 2.
 5. Open GitHub repository -> **Settings** -> **Secrets and variables** -> **Actions** -> click `CLOUDFLARE_API_TOKEN` -> **Update** (pencil icon) -> paste the new token -> **Update secret**.
+
+---
+
+## 7. Troubleshooting First-Time Deploy Errors
+
+If the `deploy-demo` job fails during Cloudflare authentication or deployment:
+
+- **Error code `7003`:** Invalid `CLOUDFLARE_ACCOUNT_ID`. Verify the secret holds the `32`-character hex Account ID from Cloudflare Dashboard -> **Workers & Pages** overview -> **Account Details** (no extra spaces or characters).
+- **Error code `10000` with `9109` (`Authentication error`):** `CLOUDFLARE_API_TOKEN` is wrong, mistyped, or revoked. Create or copy a scoped Account API Token following Section 2 and update the secret.
+
+After updating `CLOUDFLARE_ACCOUNT_ID` or `CLOUDFLARE_API_TOKEN` in GitHub **Settings** -> **Secrets and variables** -> **Actions**, click **Re-run failed jobs** on the failed workflow run — no new `git push` is required. Never commit real Account IDs or API tokens to the repository.
